@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.dependencies import require_roles
@@ -15,15 +15,15 @@ from app.services import employee_service
 router = APIRouter()
 
 
-# ---------------- SUPER ADMIN APIs ----------------
+# ---------------- SUPER ADMIN EMPLOYEE APIs ----------------
 
 @router.post(
     "/superadmin/employees",
     response_model=EmployeeOut,
     status_code=status.HTTP_201_CREATED,
-    tags=["Super Admin APIs"],
-    summary="Add employee record (office-based employee code)",
-    description="**Allowed roles:** SUPER_ADMIN. Creates an employee record only; login is created separately.",
+    tags=["Super Admin Employee APIs"],
+    summary="Create employee and login",
+    description="**Allowed roles:** SUPER_ADMIN. Creates both records in one request. The generated employee code is also the login username; provide the initial password.",
 )
 def superadmin_create_employee(
     data: EmployeeCreate,
@@ -36,35 +36,47 @@ def superadmin_create_employee(
 @router.get(
     "/superadmin/employees",
     response_model=list[EmployeeOut],
-    tags=["Super Admin APIs"],
-    summary="List all employee records",
-    description="**Allowed roles:** SUPER_ADMIN",
+    tags=["Super Admin Employee APIs"],
+    summary="List employees, optionally by office",
+    description="**Allowed roles:** SUPER_ADMIN. Filter by office_code to list employees assigned to one office.",
 )
 def superadmin_list_employees(
+    office_code: str | None = Query(default=None, max_length=30),
     db: Session = Depends(get_db),
     _=Depends(require_roles()),
 ):
-    return employee_service.list_employees(db)
+    return employee_service.list_employees(db, office_code=office_code)
 
 
-@router.post(
-    "/superadmin/users/{user_id}/employee-profile",
+@router.patch(
+    "/superadmin/employees/{employee_code}",
     response_model=EmployeeOut,
-    status_code=status.HTTP_201_CREATED,
-    tags=["Super Admin APIs"],
-    summary="Create and link an employee profile for an existing login",
-    description="**Allowed roles:** SUPER_ADMIN. Copies the login's name, role, and office. SUPER_ADMIN accounts are excluded. Does not create another login.",
+    tags=["Super Admin Employee APIs"],
+    summary="Edit an employee",
+    description="**Allowed roles:** SUPER_ADMIN. Employee code remains unchanged.",
 )
-def superadmin_create_employee_profile_for_user(
-    user_id: int,
+def superadmin_update_employee(
+    employee_code: str,
+    data: EmployeeUpdate,
     db: Session = Depends(get_db),
-    created_by: User = Depends(require_roles()),
+    _=Depends(require_roles()),
 ):
-    return employee_service.create_employee_profile_for_user(
-        db,
-        user_id=user_id,
-        created_by=created_by,
-    )
+    return employee_service.update_employee(db, employee_code, data)
+
+
+@router.delete(
+    "/superadmin/employees/{employee_code}",
+    response_model=EmployeeOut,
+    tags=["Super Admin Employee APIs"],
+    summary="Deactivate an employee",
+    description="**Allowed roles:** SUPER_ADMIN. Soft-deactivates the employee and blocks login; the record is retained.",
+)
+def superadmin_delete_employee(
+    employee_code: str,
+    db: Session = Depends(get_db),
+    _=Depends(require_roles()),
+):
+    return employee_service.update_employee_status(db, employee_code, "inactive")
 
 
 # ---------------- HR HEAD APIs ----------------
@@ -72,7 +84,7 @@ def superadmin_create_employee_profile_for_user(
 @router.get(
     "/hr/designations",
     response_model=list[DesignationOut],
-    tags=["HR Head APIs"],
+    tags=["HR Head Employee APIs"],
     summary="List designations (roles) for the employee form dropdown",
     description="**Allowed roles:** HR_HEAD, SUPER_ADMIN",
 )
@@ -87,9 +99,9 @@ def list_designations(
     "/hr/employees",
     response_model=EmployeeOut,
     status_code=status.HTTP_201_CREATED,
-    tags=["HR Head APIs"],
-    summary="Add employee record (office-based employee code)",
-    description="**Allowed roles:** HR_HEAD, SUPER_ADMIN. Requires an active office. The code uses the first three letters of the office name plus a per-office 3-digit sequence. This makes the staff record only; login is created later by IT Admin.",
+    tags=["HR Head Employee APIs"],
+    summary="Create employee and login",
+    description="**Allowed roles:** HR_HEAD, SUPER_ADMIN. Requires an active office. Creates the employee and login together; employee code is the login username. Aadhaar is validated but only its last four digits are stored.",
 )
 def create_employee(
     data: EmployeeCreate,
@@ -102,7 +114,7 @@ def create_employee(
 @router.get(
     "/hr/employees",
     response_model=list[EmployeeOut],
-    tags=["HR Head APIs"],
+    tags=["HR Head Employee APIs"],
     summary="List all employees",
     description="**Allowed roles:** HR_HEAD, SUPER_ADMIN",
 )
@@ -116,7 +128,7 @@ def list_employees(
 @router.patch(
     "/hr/employees/{employee_code}",
     response_model=EmployeeOut,
-    tags=["HR Head APIs"],
+    tags=["HR Head Employee APIs"],
     summary="Edit an employee record",
     description="**Allowed roles:** HR_HEAD, SUPER_ADMIN. Updates linked login name, role, and office when those employee fields change. Employee code remains unchanged.",
 )
@@ -132,7 +144,7 @@ def update_employee(
 @router.patch(
     "/hr/employees/{employee_code}/status",
     response_model=EmployeeOut,
-    tags=["HR Head APIs"],
+    tags=["HR Head Employee APIs"],
     summary="Activate or deactivate an employee",
     description="**Allowed roles:** HR_HEAD, SUPER_ADMIN. Inactive employees cannot sign in.",
 )
@@ -148,7 +160,7 @@ def update_employee_status(
 @router.delete(
     "/hr/employees/{employee_code}",
     response_model=EmployeeOut,
-    tags=["HR Head APIs"],
+    tags=["HR Head Employee APIs"],
     summary="Soft-delete an employee",
     description="**Allowed roles:** HR_HEAD, SUPER_ADMIN. Sets the employee inactive; the employee record is retained and login is blocked.",
 )

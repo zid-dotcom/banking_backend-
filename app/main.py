@@ -2,14 +2,16 @@ import os
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from app.routers import auth, users, employees, offices, dashboard, roles
+from app.routers import auth, employees, offices, dashboard, roles
 
 tags_metadata = [
     {"name": "Public APIs", "description": "No login needed."},
     {"name": "All Logged-in Users", "description": "Any valid login."},
-    {"name": "Super Admin APIs", "description": "URL /superadmin/... Only SUPER_ADMIN."},
-    {"name": "IT Admin APIs", "description": "URL /itadmin/... IT_ADMIN and SUPER_ADMIN."},
-    {"name": "HR Head APIs", "description": "URL /hr/... HR_HEAD and SUPER_ADMIN."},
+    {"name": "Super Admin Employee APIs", "description": "Create, list, edit, deactivate, and link employee records. SUPER_ADMIN only."},
+    {"name": "Super Admin Office APIs", "description": "Create and manage offices. SUPER_ADMIN only."},
+    {"name": "Super Admin Role APIs", "description": "Create and list roles. SUPER_ADMIN only."},
+    {"name": "HR Head Employee APIs", "description": "Manage employee records and designations. HR_HEAD and SUPER_ADMIN."},
+    {"name": "HR Head Office APIs", "description": "List active offices for HR workflows. HR_HEAD and SUPER_ADMIN."},
     {"name": "Central Dashboard APIs", "description": "CEO, GM, and SUPER_ADMIN read-only dashboard."},
 ]
 
@@ -32,7 +34,6 @@ app.add_middleware(
 )
 
 app.include_router(auth.router)
-app.include_router(users.router)
 app.include_router(employees.router)
 app.include_router(offices.router)
 app.include_router(dashboard.router)

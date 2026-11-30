@@ -3,6 +3,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.core.access import is_office_active
 from app.core.employee_codes import office_employee_prefix
+from app.core.security import hash_password
 from app.models.employee import Employee
 from app.models.office import Office
 from app.models.role import Role
@@ -46,6 +47,8 @@ def _to_out(db: Session, emp: Employee) -> EmployeeOut:
         ),
         phone=emp.phone,
         email=emp.email,
+        address=emp.address,
+        aadhaar_last4=emp.aadhaar_last4,
         joining_date=emp.joining_date,
         status=emp.status,
     )
@@ -55,7 +58,6 @@ def create_employee(
     db: Session,
     data: EmployeeCreate,
     created_by: User,
-    linked_user: User | None = None,
 ) -> EmployeeOut:
     if data.role_code == "SUPER_ADMIN":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Cannot hire this designation")
@@ -118,6 +120,8 @@ def create_employee(
         office_id=office.id,
         phone=data.phone,
         email=data.email,
+        address=data.address,
+        aadhaar_last4=data.aadhaar_number[-4:] if data.aadhaar_number else None,
         created_by=created_by.id,
     )
     if data.joining_date:
@@ -125,54 +129,39 @@ def create_employee(
 
     db.add(emp)
     try:
-        if linked_user is not None:
-            db.flush()
-            linked_user.employee_id = emp.id
+        db.flush()
+        db.add(
+            User(
+                username=employee_code,
+                password_hash=hash_password(data.password),
+                full_name=emp.full_name,
+                role_id=role.id,
+                office_id=office.id,
+                employee_id=emp.id,
+            )
+        )
         db.commit()
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(
             status.HTTP_409_CONFLICT,
-            "Employee code conflicts or the login is already linked to an employee",
+            "Employee code or generated login username conflicts with an existing record",
         ) from exc
     db.refresh(emp)
     return _to_out(db, emp)
 
 
-def create_employee_profile_for_user(
+def list_employees(
     db: Session,
-    user_id: int,
-    created_by: User,
-) -> EmployeeOut:
-    user = db.query(User).filter(User.id == user_id).with_for_update().first()
-    if not user:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "User login not found")
-    if user.employee_id is not None:
-        raise HTTPException(status.HTTP_409_CONFLICT, "User already has an employee profile")
-
-    role = db.get(Role, user.role_id)
-    if not role:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "User role not found")
-    if role.code == "SUPER_ADMIN":
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN,
-            "SUPER_ADMIN accounts are not given employee profiles",
-        )
-
-    office = db.get(Office, user.office_id)
-    if not office:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "User office not found")
-
-    data = EmployeeCreate(
-        full_name=user.full_name,
-        role_code=role.code,
-        office_code=office.code,
-    )
-    return create_employee(db, data, created_by=created_by, linked_user=user)
-
-
-def list_employees(db: Session) -> list[EmployeeOut]:
-    return [_to_out(db, e) for e in db.query(Employee).order_by(Employee.id).all()]
+    office_code: str | None = None,
+) -> list[EmployeeOut]:
+    query = db.query(Employee)
+    if office_code:
+        office = db.query(Office).filter(Office.code == office_code).first()
+        if not office:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"Office {office_code} not found")
+        query = query.filter(Employee.office_id == office.id)
+    return [_to_out(db, employee) for employee in query.order_by(Employee.id).all()]
 
 
 def update_employee(db: Session, code: str, data: EmployeeUpdate) -> EmployeeOut:
@@ -221,9 +210,13 @@ def update_employee(db: Session, code: str, data: EmployeeUpdate) -> EmployeeOut
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "Office is not active")
         employee.office_id = office.id
 
-    for field in ("phone", "email", "joining_date"):
+    for field in ("phone", "email", "address", "joining_date"):
         if field in changes:
             setattr(employee, field, changes[field])
+
+    if "aadhaar_number" in changes:
+        aadhaar_number = changes["aadhaar_number"]
+        employee.aadhaar_last4 = aadhaar_number[-4:] if aadhaar_number else None
 
     linked_user = db.query(User).filter(User.employee_id == employee.id).first()
     if linked_user:

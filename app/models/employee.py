@@ -13,6 +13,8 @@ class Employee(Base):
     office_id = Column(Integer, ForeignKey("offices.id"), nullable=True)  # empty until office exists
     phone = Column(String(20), nullable=True)
     email = Column(String(150), nullable=True)
+    address = Column(String(500), nullable=True)
+    aadhaar_last4 = Column(String(4), nullable=True)
     joining_date = Column(Date, default=date.today)
     status = Column(String(20), default="active", nullable=False)     # active, inactive. Never delete.
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)

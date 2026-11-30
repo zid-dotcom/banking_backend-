@@ -18,7 +18,7 @@ router = APIRouter()
 @router.get(
     "/hr/offices",
     response_model=list[OfficeOut],
-    tags=["HR Head APIs"],
+    tags=["HR Head Office APIs"],
     summary="List active offices for employee assignment",
     description="**Allowed roles:** HR_HEAD, SUPER_ADMIN",
 )
@@ -33,7 +33,7 @@ def hr_list_offices(
     "/superadmin/offices",
     response_model=OfficeOut,
     status_code=status.HTTP_201_CREATED,
-    tags=["Super Admin APIs"],
+    tags=["Super Admin Office APIs"],
     summary="Create an office",
     description="**Allowed roles:** SUPER_ADMIN. Create hierarchy in order: central, state, district, branch.",
 )
@@ -48,7 +48,7 @@ def superadmin_create_office(
 @router.get(
     "/superadmin/offices",
     response_model=list[OfficeOut],
-    tags=["Super Admin APIs"],
+    tags=["Super Admin Office APIs"],
     summary="List offices, optionally filtered by type or parent",
     description="**Allowed roles:** SUPER_ADMIN. Use office_type=state for states and office_type=district&parent_code=<state code> for districts under a state.",
 )
@@ -64,7 +64,7 @@ def superadmin_list_offices(
 @router.patch(
     "/superadmin/offices/{office_code}",
     response_model=OfficeOut,
-    tags=["Super Admin APIs"],
+    tags=["Super Admin Office APIs"],
     summary="Correct an office name",
     description="**Allowed roles:** SUPER_ADMIN. Office code and hierarchy are unchanged.",
 )
@@ -80,7 +80,7 @@ def superadmin_update_office(
 @router.patch(
     "/superadmin/offices/{office_code}/status",
     response_model=OfficeOut,
-    tags=["Super Admin APIs"],
+    tags=["Super Admin Office APIs"],
     summary="Activate or deactivate an office",
     description="**Allowed roles:** SUPER_ADMIN. Inactive offices and their descendants cannot be used for employee login.",
 )
@@ -96,7 +96,7 @@ def superadmin_update_office_status(
 @router.delete(
     "/superadmin/offices/{office_code}",
     response_model=OfficeOut,
-    tags=["Super Admin APIs"],
+    tags=["Super Admin Office APIs"],
     summary="Soft-delete an office",
     description="**Allowed roles:** SUPER_ADMIN. Sets the office inactive; the office record is retained.",
 )

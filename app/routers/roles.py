@@ -13,7 +13,7 @@ router = APIRouter()
 @router.get(
     "/superadmin/roles",
     response_model=list[DesignationOut],
-    tags=["Super Admin APIs"],
+    tags=["Super Admin Role APIs"],
     summary="List all roles",
     description="**Allowed roles:** SUPER_ADMIN",
 )
@@ -28,7 +28,7 @@ def superadmin_list_roles(
     "/superadmin/roles",
     response_model=DesignationOut,
     status_code=status.HTTP_201_CREATED,
-    tags=["Super Admin APIs"],
+    tags=["Super Admin Role APIs"],
     summary="Create a role",
     description="**Allowed roles:** SUPER_ADMIN. The code is generated from the name, and the role becomes available in the HR designation list.",
 )
