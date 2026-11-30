@@ -15,6 +15,7 @@ from app.services.employee_service import _to_out as employee_to_out
 def _to_out(db: Session, user: User) -> UserOut:
     role = db.get(Role, user.role_id)
     office = db.get(Office, user.office_id)
+    employee = db.get(Employee, user.employee_id) if user.employee_id is not None else None
     return UserOut(
         id=user.id,
         username=user.username,
@@ -22,6 +23,7 @@ def _to_out(db: Session, user: User) -> UserOut:
         role_code=role.code,
         office_code=office.code,
         is_active=user.is_active,
+        employee_code=employee.employee_code if employee else None,
     )
 
 

@@ -22,3 +22,7 @@ class UserOut(BaseModel):
     role_code: str
     office_code: str
     is_active: bool
+    employee_code: str | None = Field(
+        default=None,
+        description="Employee code when this login is linked to an employee profile; otherwise null.",
+    )

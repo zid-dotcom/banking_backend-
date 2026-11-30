@@ -25,8 +25,25 @@ def _to_out(db: Session, office: Office) -> OfficeOut:
 
 
 def create_office(db: Session, data: OfficeCreate) -> OfficeOut:
-    if db.query(Office).filter(Office.code == data.code).first():
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Office code already exists")
+    prefix = office_employee_prefix(data.name)
+    if len(prefix) != 3:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Office name must contain at least three letters to generate its code",
+        )
+    conflicting_office = next(
+        (
+            other
+            for other in db.query(Office).all()
+            if office_employee_prefix(other.name) == prefix
+        ),
+        None,
+    )
+    if conflicting_office:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"Office name prefix {prefix} conflicts with office {conflicting_office.code}; choose a different name",
+        )
 
     parent = None
     if data.parent_code:
@@ -35,6 +52,24 @@ def create_office(db: Session, data: OfficeCreate) -> OfficeOut:
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"Parent office {data.parent_code} not found")
         if not is_office_active(db, parent.id):
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "Parent office is not active")
+
+    existing_codes = (
+        db.query(Office.code)
+        .filter(Office.code.like(f"{prefix}%"))
+        .all()
+    )
+    sequences = [
+        int(code[3:])
+        for (code,) in existing_codes
+        if len(code) == 6 and code[:3] == prefix and code[3:].isdigit()
+    ]
+    next_sequence = max(sequences, default=0) + 1
+    if next_sequence > 999:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"Office code sequence for prefix {prefix} is full",
+        )
+    office_code = f"{prefix}{next_sequence:03d}"
 
     expected_parent_type = {
         "state": "central",
@@ -61,7 +96,7 @@ def create_office(db: Session, data: OfficeCreate) -> OfficeOut:
         district_id = parent.id if parent.office_type == "district" else parent.district_id
 
     office = Office(
-        code=data.code,
+        code=office_code,
         name=data.name,
         office_type=data.office_type,
         parent_id=parent.id if parent else None,
@@ -82,8 +117,20 @@ def create_office(db: Session, data: OfficeCreate) -> OfficeOut:
     return _to_out(db, office)
 
 
-def list_offices(db: Session) -> list[OfficeOut]:
-    offices = db.query(Office).order_by(Office.id).all()
+def list_offices(
+    db: Session,
+    office_type: str | None = None,
+    parent_code: str | None = None,
+) -> list[OfficeOut]:
+    query = db.query(Office)
+    if office_type:
+        query = query.filter(Office.office_type == office_type)
+    if parent_code:
+        parent = db.query(Office).filter(Office.code == parent_code).first()
+        if not parent:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"Parent office {parent_code} not found")
+        query = query.filter(Office.parent_id == parent.id)
+    offices = query.order_by(Office.id).all()
     return [_to_out(db, office) for office in offices]
 
 

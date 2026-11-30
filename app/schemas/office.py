@@ -15,7 +15,6 @@ OfficeType = Literal[
 
 
 class OfficeCreate(BaseModel):
-    code: str = Field(min_length=2, max_length=30)
     name: str = Field(min_length=2, max_length=150)
     office_type: OfficeType
     parent_code: str | None = Field(default=None, max_length=30)

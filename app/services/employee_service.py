@@ -51,7 +51,12 @@ def _to_out(db: Session, emp: Employee) -> EmployeeOut:
     )
 
 
-def create_employee(db: Session, data: EmployeeCreate, created_by: User) -> EmployeeOut:
+def create_employee(
+    db: Session,
+    data: EmployeeCreate,
+    created_by: User,
+    linked_user: User | None = None,
+) -> EmployeeOut:
     if data.role_code == "SUPER_ADMIN":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Cannot hire this designation")
 
@@ -120,15 +125,50 @@ def create_employee(db: Session, data: EmployeeCreate, created_by: User) -> Empl
 
     db.add(emp)
     try:
+        if linked_user is not None:
+            db.flush()
+            linked_user.employee_id = emp.id
         db.commit()
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(
             status.HTTP_409_CONFLICT,
-            "Generated employee code conflicts with an existing employee code; retry the request",
+            "Employee code conflicts or the login is already linked to an employee",
         ) from exc
     db.refresh(emp)
     return _to_out(db, emp)
+
+
+def create_employee_profile_for_user(
+    db: Session,
+    user_id: int,
+    created_by: User,
+) -> EmployeeOut:
+    user = db.query(User).filter(User.id == user_id).with_for_update().first()
+    if not user:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "User login not found")
+    if user.employee_id is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "User already has an employee profile")
+
+    role = db.get(Role, user.role_id)
+    if not role:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "User role not found")
+    if role.code == "SUPER_ADMIN":
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "SUPER_ADMIN accounts are not given employee profiles",
+        )
+
+    office = db.get(Office, user.office_id)
+    if not office:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "User office not found")
+
+    data = EmployeeCreate(
+        full_name=user.full_name,
+        role_code=role.code,
+        office_code=office.code,
+    )
+    return create_employee(db, data, created_by=created_by, linked_user=user)
 
 
 def list_employees(db: Session) -> list[EmployeeOut]:

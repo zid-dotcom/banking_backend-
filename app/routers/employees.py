@@ -47,6 +47,26 @@ def superadmin_list_employees(
     return employee_service.list_employees(db)
 
 
+@router.post(
+    "/superadmin/users/{user_id}/employee-profile",
+    response_model=EmployeeOut,
+    status_code=status.HTTP_201_CREATED,
+    tags=["Super Admin APIs"],
+    summary="Create and link an employee profile for an existing login",
+    description="**Allowed roles:** SUPER_ADMIN. Copies the login's name, role, and office. SUPER_ADMIN accounts are excluded. Does not create another login.",
+)
+def superadmin_create_employee_profile_for_user(
+    user_id: int,
+    db: Session = Depends(get_db),
+    created_by: User = Depends(require_roles()),
+):
+    return employee_service.create_employee_profile_for_user(
+        db,
+        user_id=user_id,
+        created_by=created_by,
+    )
+
+
 # ---------------- HR HEAD APIs ----------------
 
 @router.get(

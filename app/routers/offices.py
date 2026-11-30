@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -8,6 +8,7 @@ from app.schemas.office import (
     OfficeNameUpdate,
     OfficeOut,
     OfficeStatusUpdate,
+    OfficeType,
 )
 from app.services import office_service
 
@@ -48,14 +49,16 @@ def superadmin_create_office(
     "/superadmin/offices",
     response_model=list[OfficeOut],
     tags=["Super Admin APIs"],
-    summary="List all offices",
-    description="**Allowed roles:** SUPER_ADMIN",
+    summary="List offices, optionally filtered by type or parent",
+    description="**Allowed roles:** SUPER_ADMIN. Use office_type=state for states and office_type=district&parent_code=<state code> for districts under a state.",
 )
 def superadmin_list_offices(
+    office_type: OfficeType | None = Query(default=None),
+    parent_code: str | None = Query(default=None, max_length=30),
     db: Session = Depends(get_db),
     _=Depends(require_roles()),
 ):
-    return office_service.list_offices(db)
+    return office_service.list_offices(db, office_type, parent_code)
 
 
 @router.patch(
