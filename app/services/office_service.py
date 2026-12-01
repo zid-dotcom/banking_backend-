@@ -6,6 +6,11 @@ from app.core.access import is_office_active
 from app.core.employee_codes import office_employee_prefix
 from app.models.cost_centre import CostCentre
 from app.models.office import Office
+from app.models.user import User
+from app.schemas.member_registration import (
+    RegistrationOfficeOption,
+    RegistrationOfficeOptionsOut,
+)
 from app.schemas.office import OfficeCreate, OfficeNameUpdate, OfficeOut
 from app.services.cost_centre_service import to_summary as cost_centre_to_summary
 
@@ -158,6 +163,39 @@ def list_active_offices(db: Session) -> list[OfficeOut]:
     offices = db.query(Office).order_by(Office.id).all()
     offices = [office for office in offices if is_office_active(db, office.id)]
     return [_to_out(db, office) for office in offices]
+
+
+def get_member_registration_office_options(
+    db: Session,
+    user: User,
+) -> RegistrationOfficeOptionsOut:
+    branch = db.get(Office, user.office_id)
+    if not branch or branch.office_type != "branch":
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Your account must be assigned to a branch to register members",
+        )
+
+    state = db.get(Office, branch.state_id) if branch.state_id else None
+    district = db.get(Office, branch.district_id) if branch.district_id else None
+    if (
+        state is None
+        or state.office_type != "state"
+        or district is None
+        or district.office_type != "district"
+        or district.parent_id != state.id
+        or branch.parent_id != district.id
+    ):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "The assigned branch has an incomplete office hierarchy",
+        )
+
+    return RegistrationOfficeOptionsOut(
+        states=[RegistrationOfficeOption(code=state.code, name=state.name)],
+        districts=[RegistrationOfficeOption(code=district.code, name=district.name)],
+        branches=[RegistrationOfficeOption(code=branch.code, name=branch.name)],
+    )
 
 
 def update_office_name(db: Session, code: str, data: OfficeNameUpdate) -> OfficeOut:

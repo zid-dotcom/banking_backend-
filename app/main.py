@@ -9,6 +9,8 @@ from app.routers import (
     employees,
     investment_schemes,
     loan_schemes,
+    member_registration,
+    member_registration_settings,
     offices,
     savings_schemes,
     dashboard,
@@ -26,6 +28,8 @@ tags_metadata = [
     {"name": "Super Admin Investment Scheme APIs", "description": "Configure recurring daily, weekly, and monthly investment schemes. SUPER_ADMIN only."},
     {"name": "Super Admin Deposit Scheme APIs", "description": "Configure one-time fixed-deposit schemes. SUPER_ADMIN only."},
     {"name": "Super Admin Savings Scheme APIs", "description": "Configure flexible-deposit savings schemes. SUPER_ADMIN only."},
+    {"name": "Super Admin Member Registration Settings", "description": "Configure membership fees and payment QR images. SUPER_ADMIN only."},
+    {"name": "Member Registration APIs", "description": "Branch-scoped member registration workflows."},
     {"name": "HR Head Employee APIs", "description": "Manage employee records and designations. HR_HEAD and SUPER_ADMIN."},
     {"name": "HR Head Office APIs", "description": "List active offices for HR workflows. HR_HEAD and SUPER_ADMIN."},
     {"name": "Central Dashboard APIs", "description": "CEO, GM, and SUPER_ADMIN read-only dashboard."},
@@ -36,7 +40,7 @@ app = FastAPI(title="AFX Society ERP", openapi_tags=tags_metadata)
 cors_origins = [
     origin.strip()
     for origin in os.getenv(
-        "CORS_ORIGINS",
+        "ALLOWED_ORIGINS",
         "http://localhost:3000,http://localhost:5173",
     ).split(",")
     if origin.strip()
@@ -58,6 +62,8 @@ app.include_router(loan_schemes.router)
 app.include_router(investment_schemes.router)
 app.include_router(deposit_schemes.router)
 app.include_router(savings_schemes.router)
+app.include_router(member_registration_settings.router)
+app.include_router(member_registration.router)
 app.include_router(dashboard.router)
 app.include_router(roles.router)
 
