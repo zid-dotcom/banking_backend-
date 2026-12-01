@@ -51,9 +51,23 @@ def _spaces_client(require_public_url: bool):
     access_key = os.getenv("SPACES_ACCESS_KEY")
     secret_key = os.getenv("SPACES_SECRET_KEY")
     public_url = os.getenv("SPACES_PUBLIC_URL")
-    if not all((bucket, region, endpoint, access_key, secret_key)) or (
-        require_public_url and not public_url
-    ):
+    required_settings = {
+        "SPACES_BUCKET": bucket,
+        "SPACES_REGION": region,
+        "SPACES_ENDPOINT": endpoint,
+        "SPACES_ACCESS_KEY": access_key,
+        "SPACES_SECRET_KEY": secret_key,
+    }
+    if require_public_url:
+        required_settings["SPACES_PUBLIC_URL"] = public_url
+    missing_settings = [
+        key for key, value in required_settings.items() if not (value or "").strip()
+    ]
+    if missing_settings:
+        logger.error(
+            "Image storage configuration is missing: %s",
+            ", ".join(missing_settings),
+        )
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE,
             "Image storage is not fully configured",
@@ -107,6 +121,25 @@ async def delete_private_objects(object_keys: list[str]) -> None:
             )
         except (BotoCoreError, ClientError):
             logger.exception("Failed to clean up private uploaded image")
+
+
+async def create_private_download_url(object_key: str, expires_in: int = 300) -> str:
+    client, bucket, _ = _spaces_client(require_public_url=False)
+    try:
+        return await run_in_threadpool(
+            partial(
+                client.generate_presigned_url,
+                "get_object",
+                Params={"Bucket": bucket, "Key": object_key},
+                ExpiresIn=expires_in,
+            )
+        )
+    except (BotoCoreError, ClientError) as exc:
+        logger.exception("Failed to create private image download URL")
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY,
+            "Could not create secure image download URL",
+        ) from exc
 
 
 async def upload_image(

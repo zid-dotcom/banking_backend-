@@ -1,7 +1,7 @@
 import re
-from datetime import date
+from datetime import datetime, date
 from decimal import Decimal
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -30,6 +30,7 @@ class MemberApplicationSubmission(BaseModel):
     nominee_name: str | None = Field(default=None, max_length=150)
     nominee_relationship: str | None = Field(default=None, max_length=60)
     nominee_phone: str | None = Field(default=None, min_length=7, max_length=16)
+    referral_code: str | None = Field(default=None, min_length=4, max_length=20)
     payment_transaction_id: str = Field(min_length=3, max_length=120)
 
     @field_validator(
@@ -39,6 +40,7 @@ class MemberApplicationSubmission(BaseModel):
         "nominee_name",
         "nominee_relationship",
         "nominee_phone",
+        "referral_code",
         mode="before",
     )
     @classmethod
@@ -80,6 +82,15 @@ class MemberApplicationSubmission(BaseModel):
                 raise ValueError("PAN number must have a valid format")
         return value
 
+    @field_validator("referral_code")
+    @classmethod
+    def normalize_referral_code(cls, value: str | None) -> str | None:
+        if value is not None:
+            value = value.upper()
+            if not re.fullmatch(r"[A-Z0-9-]{4,20}", value):
+                raise ValueError("Referral code format is invalid")
+        return value
+
     @model_validator(mode="after")
     def validate_nominee(self) -> Self:
         nominee_fields = (
@@ -100,3 +111,38 @@ class MemberApplicationSubmissionOut(BaseModel):
     membership_fee: Decimal
     payment_status: str
     application_status: str
+
+
+class AgentReferralCodeOut(BaseModel):
+    referral_code: str
+    person_name: str
+
+
+class PendingPaymentApplicationOut(BaseModel):
+    application_code: str
+    full_name: str
+    phone: str
+    payment_transaction_id: str
+    membership_fee: Decimal
+    payment_screenshot_url: str
+    referral_code: str | None
+    referral_person_name: str | None
+    created_at: datetime
+
+
+class PaymentVerificationDecision(BaseModel):
+    status: Literal["credited", "rejected"]
+    note: str | None = Field(default=None, max_length=1000)
+
+    @model_validator(mode="after")
+    def require_rejection_note(self) -> Self:
+        if self.status == "rejected" and not (self.note and self.note.strip()):
+            raise ValueError("A note is required when rejecting payment")
+        return self
+
+
+class PaymentVerificationOut(BaseModel):
+    application_code: str
+    payment_status: str
+    application_status: str
+    payment_review_note: str | None

@@ -60,6 +60,8 @@ class MemberApplication(Base):
     application_status = Column(String(30), nullable=False, default="payment_pending")
     branch_office_id = Column(Integer, ForeignKey("offices.id"), nullable=False)
     submitted_by = Column(Integer, ForeignKey("users.id"), nullable=False)
+    referral_code = Column(String(20), nullable=True)
+    referred_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     payment_reviewed_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     payment_reviewed_at = Column(DateTime, nullable=True)
     payment_review_note = Column(Text, nullable=True)

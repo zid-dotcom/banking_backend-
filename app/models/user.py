@@ -13,5 +13,6 @@ class User(Base):
     role_id = Column(Integer, ForeignKey("roles.id"), nullable=False)
     office_id = Column(Integer, ForeignKey("offices.id"), nullable=False)
     employee_id = Column(Integer, ForeignKey("employees.id"), unique=True, nullable=True)
+    referral_code = Column(String(20), unique=True, nullable=True)
     is_active = Column(Boolean, default=True, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
