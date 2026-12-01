@@ -1,16 +1,26 @@
 from fastapi import HTTPException, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.access import is_office_active
 from app.core.employee_codes import office_employee_prefix
+from app.models.cost_centre import CostCentre
 from app.models.office import Office
 from app.schemas.office import OfficeCreate, OfficeNameUpdate, OfficeOut
+from app.services.cost_centre_service import to_summary as cost_centre_to_summary
 
 
 def _to_out(db: Session, office: Office) -> OfficeOut:
     parent = db.get(Office, office.parent_id) if office.parent_id else None
     state = db.get(Office, office.state_id) if office.state_id else None
     district = db.get(Office, office.district_id) if office.district_id else None
+    cost_centre = (
+        db.query(CostCentre)
+        .filter(CostCentre.branch_office_id == office.id)
+        .first()
+        if office.office_type == "branch"
+        else None
+    )
     return OfficeOut(
         id=office.id,
         code=office.code,
@@ -18,8 +28,12 @@ def _to_out(db: Session, office: Office) -> OfficeOut:
         office_type=office.office_type,
         parent_code=parent.code if parent else None,
         state_code=state.code if state else None,
+        state_name=state.name if state else None,
         district_code=district.code if district else None,
-        cost_centre=office.cost_centre,
+        district_name=district.name if district else None,
+        cost_centre_code=cost_centre.code if cost_centre else None,
+        cost_centre_name=cost_centre.name if cost_centre else None,
+        cost_centre=cost_centre_to_summary(db, cost_centre) if cost_centre else None,
         status=office.status,
     )
 
@@ -102,17 +116,23 @@ def create_office(db: Session, data: OfficeCreate) -> OfficeOut:
         parent_id=parent.id if parent else None,
         state_id=state_id,
         district_id=district_id,
-        cost_centre=data.cost_centre,
     )
     db.add(office)
-    db.flush()
+    try:
+        db.flush()
 
-    if office.office_type == "state":
-        office.state_id = office.id
-    elif office.office_type == "district":
-        office.district_id = office.id
+        if office.office_type == "state":
+            office.state_id = office.id
+        elif office.office_type == "district":
+            office.district_id = office.id
 
-    db.commit()
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Generated office code conflicts with an existing office",
+        ) from exc
     db.refresh(office)
     return _to_out(db, office)
 

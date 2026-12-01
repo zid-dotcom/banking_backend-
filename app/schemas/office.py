@@ -1,6 +1,8 @@
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.schemas.cost_centre import CostCentreSummary
 
 
 OfficeType = Literal[
@@ -15,10 +17,11 @@ OfficeType = Literal[
 
 
 class OfficeCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     name: str = Field(min_length=2, max_length=150)
     office_type: OfficeType
     parent_code: str | None = Field(default=None, max_length=30)
-    cost_centre: str | None = Field(default=None, max_length=50)
 
 
 class OfficeNameUpdate(BaseModel):
@@ -36,6 +39,10 @@ class OfficeOut(BaseModel):
     office_type: str
     parent_code: str | None
     state_code: str | None
+    state_name: str | None
     district_code: str | None
-    cost_centre: str | None
+    district_name: str | None
+    cost_centre_code: str | None
+    cost_centre_name: str | None
+    cost_centre: CostCentreSummary | None
     status: str

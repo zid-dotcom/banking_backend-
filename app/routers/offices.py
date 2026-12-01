@@ -35,7 +35,7 @@ def hr_list_offices(
     status_code=status.HTTP_201_CREATED,
     tags=["Super Admin Office APIs"],
     summary="Create an office",
-    description="**Allowed roles:** SUPER_ADMIN. Create hierarchy in order: central, state, district, branch.",
+    description="**Allowed roles:** SUPER_ADMIN. Create hierarchy in order: central, state, district, branch. Assign a cost centre to a branch after creating it.",
 )
 def superadmin_create_office(
     data: OfficeCreate,

@@ -2,7 +2,18 @@ import os
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from app.routers import auth, employees, offices, dashboard, roles
+from app.routers import (
+    auth,
+    cost_centres,
+    deposit_schemes,
+    employees,
+    investment_schemes,
+    loan_schemes,
+    offices,
+    savings_schemes,
+    dashboard,
+    roles,
+)
 
 tags_metadata = [
     {"name": "Public APIs", "description": "No login needed."},
@@ -10,6 +21,11 @@ tags_metadata = [
     {"name": "Super Admin Employee APIs", "description": "Create, list, edit, deactivate, and link employee records. SUPER_ADMIN only."},
     {"name": "Super Admin Office APIs", "description": "Create and manage offices. SUPER_ADMIN only."},
     {"name": "Super Admin Role APIs", "description": "Create and list roles. SUPER_ADMIN only."},
+    {"name": "Finance Cost Centre APIs", "description": "Create and assign branch cost centres. FINANCE_HEAD and SUPER_ADMIN."},
+    {"name": "Super Admin Loan Scheme APIs", "description": "Create, list, edit, activate/deactivate, and soft-delete loan schemes. SUPER_ADMIN only."},
+    {"name": "Super Admin Investment Scheme APIs", "description": "Configure recurring daily, weekly, and monthly investment schemes. SUPER_ADMIN only."},
+    {"name": "Super Admin Deposit Scheme APIs", "description": "Configure one-time fixed-deposit schemes. SUPER_ADMIN only."},
+    {"name": "Super Admin Savings Scheme APIs", "description": "Configure flexible-deposit savings schemes. SUPER_ADMIN only."},
     {"name": "HR Head Employee APIs", "description": "Manage employee records and designations. HR_HEAD and SUPER_ADMIN."},
     {"name": "HR Head Office APIs", "description": "List active offices for HR workflows. HR_HEAD and SUPER_ADMIN."},
     {"name": "Central Dashboard APIs", "description": "CEO, GM, and SUPER_ADMIN read-only dashboard."},
@@ -25,6 +41,7 @@ cors_origins = [
     ).split(",")
     if origin.strip()
 ]
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins,
@@ -36,6 +53,11 @@ app.add_middleware(
 app.include_router(auth.router)
 app.include_router(employees.router)
 app.include_router(offices.router)
+app.include_router(cost_centres.router)
+app.include_router(loan_schemes.router)
+app.include_router(investment_schemes.router)
+app.include_router(deposit_schemes.router)
+app.include_router(savings_schemes.router)
 app.include_router(dashboard.router)
 app.include_router(roles.router)
 
