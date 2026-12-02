@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.access import is_office_active
+from app.core.employee_codes import office_member_code_prefix
 from app.models.employee import Employee
 from app.models.member_application import MemberApplication
 from app.models.member_registration_settings import MemberRegistrationSettings
@@ -956,6 +957,63 @@ async def list_approved_member_applications(
     return result
 
 
+def _generate_member_code(
+    db: Session,
+    branch: Office,
+    full_name: str,
+) -> str:
+    prefix = office_member_code_prefix(branch.name)
+    if len(prefix) != 2:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Branch name must contain at least two letters to generate a member code",
+        )
+
+    conflicting_branch = next(
+        (
+            other
+            for other in db.query(Office)
+            .filter(
+                Office.office_type == "branch",
+                Office.id != branch.id,
+            )
+            .all()
+            if office_member_code_prefix(other.name) == prefix
+        ),
+        None,
+    )
+    if conflicting_branch:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"Branch name prefix {prefix} conflicts with branch {conflicting_branch.code}; rename one branch before approving members",
+        )
+
+    name_letters = [character for character in full_name if character.isalpha()]
+    if not name_letters:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "Member name must contain at least one letter to generate a member code",
+        )
+    initials = (name_letters[0] + name_letters[-1]).upper()
+
+    existing_codes = (
+        db.query(MemberApplication.member_code)
+        .filter(MemberApplication.member_code.like(f"{prefix}%"))
+        .all()
+    )
+    sequences = []
+    for (member_code,) in existing_codes:
+        if not member_code or not member_code.startswith(prefix):
+            continue
+        number = member_code[len(prefix) : -2]
+        suffix = member_code[-2:]
+        if number.isdigit() and suffix.isalpha():
+            sequences.append(int(number))
+
+    next_sequence = max(sequences, default=0) + 1
+    return f"{prefix}{next_sequence:03d}{initials}"
+
+
 def decide_member_application(
     db: Session,
     application_code: str,
@@ -963,7 +1021,12 @@ def decide_member_application(
     manager: User,
 ) -> MemberApplicationApprovalOut:
     _require_role(db, manager, "BRANCH_MANAGER")
-    branch = db.get(Office, manager.office_id)
+    branch = (
+        db.query(Office)
+        .filter(Office.id == manager.office_id)
+        .with_for_update()
+        .first()
+    )
     if not branch or branch.office_type != "branch":
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
@@ -989,7 +1052,11 @@ def decide_member_application(
 
     if decision.status == "approved":
         application.application_status = "approved"
-        application.member_code = f"MEM-{uuid4().hex[:12].upper()}"
+        application.member_code = _generate_member_code(
+            db,
+            branch,
+            application.full_name,
+        )
         application.rejection_reason = None
     else:
         application.application_status = "rejected"

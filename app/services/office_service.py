@@ -3,7 +3,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.access import is_office_active
-from app.core.employee_codes import office_employee_prefix
+from app.core.employee_codes import office_employee_prefix, office_member_code_prefix
 from app.models.cost_centre import CostCentre
 from app.models.office import Office
 from app.models.user import User
@@ -63,6 +63,21 @@ def create_office(db: Session, data: OfficeCreate) -> OfficeOut:
             status.HTTP_409_CONFLICT,
             f"Office name prefix {prefix} conflicts with office {conflicting_office.code}; choose a different name",
         )
+    if data.office_type == "branch":
+        member_prefix = office_member_code_prefix(data.name)
+        conflicting_branch = next(
+            (
+                other
+                for other in db.query(Office).filter(Office.office_type == "branch").all()
+                if office_member_code_prefix(other.name) == member_prefix
+            ),
+            None,
+        )
+        if conflicting_branch:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                f"Branch name prefix {member_prefix} conflicts with branch {conflicting_branch.code}; branch names must have unique first two letters",
+            )
 
     parent = None
     if data.parent_code:
@@ -223,6 +238,26 @@ def update_office_name(db: Session, code: str, data: OfficeNameUpdate) -> Office
             status.HTTP_409_CONFLICT,
             f"Office prefix {prefix} conflicts with office {conflicting_office.code}",
         )
+    if office.office_type == "branch":
+        member_prefix = office_member_code_prefix(data.name)
+        conflicting_branch = next(
+            (
+                other
+                for other in db.query(Office)
+                .filter(
+                    Office.office_type == "branch",
+                    Office.id != office.id,
+                )
+                .all()
+                if office_member_code_prefix(other.name) == member_prefix
+            ),
+            None,
+        )
+        if conflicting_branch:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                f"Branch name prefix {member_prefix} conflicts with branch {conflicting_branch.code}; branch names must have unique first two letters",
+            )
 
     office.name = data.name
     db.commit()
