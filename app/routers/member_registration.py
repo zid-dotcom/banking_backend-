@@ -1,7 +1,7 @@
 from typing import Annotated
 from typing import Literal
 
-from fastapi import APIRouter, Depends, File, Form, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
@@ -10,6 +10,7 @@ from app.core.database import get_db
 from app.core.dependencies import get_current_user, require_roles
 from app.models.user import User
 from app.schemas.member_registration import (
+    ApprovedMemberOut,
     MemberApplicationApprovalDecision,
     MemberApplicationApprovalOut,
     MemberApplicationSubmission,
@@ -28,7 +29,6 @@ from app.services import member_registration_service, office_service
 
 router = APIRouter()
 
-
 @router.get(
     "/member-registration/office-options",
     response_model=RegistrationOfficeOptionsOut,
@@ -36,14 +36,7 @@ router = APIRouter()
 )
 def get_member_registration_office_options(
     db: Session = Depends(get_db),
-    user: User = Depends(
-        require_roles(
-            "COLLECTION_AGENT",
-            "MEMBER_SERVICE",
-            "BRANCH_ACCOUNTANT",
-            "CASHIER",
-        )
-    ),
+    user: User = Depends(get_current_user),
 ):
     return office_service.get_member_registration_office_options(db, user)
 
@@ -72,14 +65,7 @@ async def submit_member_application(
     nominee_phone: Annotated[str | None, Form(min_length=7, max_length=16)] = None,
     referral_code: Annotated[str | None, Form(min_length=4, max_length=20)] = None,
     db: Session = Depends(get_db),
-    user: User = Depends(
-        require_roles(
-            "COLLECTION_AGENT",
-            "MEMBER_SERVICE",
-            "BRANCH_ACCOUNTANT",
-            "CASHIER",
-        )
-    ),
+    user: User = Depends(get_current_user),
 ):
     try:
         data = MemberApplicationSubmission.model_validate(
@@ -283,6 +269,35 @@ def decide_member_application(
         application_code,
         data,
         manager=user,
+    )
+
+
+@router.get(
+    "/member-registration/applications/approved",
+    response_model=list[ApprovedMemberOut],
+    response_model_exclude_none=True,
+    tags=["Approved Member Directory APIs"],
+)
+async def list_approved_member_applications(
+    branch_code: Annotated[str | None, Query(max_length=30)] = None,
+    db: Session = Depends(get_db),
+    user: User = Depends(
+        require_roles(
+            "CASHIER",
+            "BRANCH_ACCOUNTANT",
+            "BRANCH_MANAGER",
+            "DISTRICT_ACCOUNTANT",
+            "DISTRICT_MANAGER",
+            "STATE_ACCOUNTANT",
+            "STATE_MANAGER",
+            "STATE_COORDINATOR",
+        )
+    ),
+):
+    return await member_registration_service.list_approved_member_applications(
+        db,
+        user,
+        branch_code=branch_code,
     )
 
 

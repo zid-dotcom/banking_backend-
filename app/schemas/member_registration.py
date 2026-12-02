@@ -232,3 +232,37 @@ class PendingManagerApprovalOut(BaseModel):
     payment_method: str
     registered_by: RegisteredByOut | None
     created_at: datetime
+
+
+class ApprovedMemberOut(BaseModel):
+    application_code: str
+    member_code: str | None
+    full_name: str
+    phone: str
+    branch_code: str
+    branch_name: str
+    district_code: str | None
+    district_name: str | None
+    state_code: str | None
+    state_name: str | None
+    payment_method: str
+    payment_status: str
+    membership_fee: Decimal
+    registered_by: RegisteredByOut | None
+    approved_at: datetime | None
+    created_at: datetime
+    date_of_birth: date | None = None
+    email: str | None = None
+    address: str | None = None
+    aadhaar_last4: str | None = None
+    aadhaar_front_url: str | None = None
+    aadhaar_back_url: str | None = None
+    payment_transaction_id: str | None = None
+    payment_screenshot_url: str | None = None
+    nominee_name: str | None = None
+    nominee_relationship: str | None = None
+    nominee_phone: str | None = None
+    referral_code: str | None = None
+    referral_person_name: str | None = None
+    approved_by_name: str | None = None
+    approved_by_role: str | None = None

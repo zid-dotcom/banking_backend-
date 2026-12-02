@@ -30,6 +30,7 @@ tags_metadata = [
     {"name": "Super Admin Savings Scheme APIs", "description": "Configure flexible-deposit savings schemes. SUPER_ADMIN only."},
     {"name": "Super Admin Member Registration Settings", "description": "Configure membership fees and payment QR images. SUPER_ADMIN only."},
     {"name": "Member Registration - Shared Staff APIs"},
+    {"name": "Approved Member Directory APIs"},
     {"name": "Staff - Referral APIs"},
     {"name": "Branch Accountant - Payment Review APIs"},
     {"name": "District Accountant - Online Payment APIs"},
@@ -81,6 +82,7 @@ def health():
 _default_openapi = app.openapi
 _member_registration_tags = {
     "Member Registration - Shared Staff APIs",
+    "Approved Member Directory APIs",
     "Staff - Referral APIs",
     "Branch Accountant - Payment Review APIs",
     "District Accountant - Online Payment APIs",

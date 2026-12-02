@@ -21,6 +21,7 @@ from app.models.office import Office
 from app.models.role import Role
 from app.models.user import User
 from app.schemas.member_registration import (
+    ApprovedMemberOut,
     CashAccountantDecision,
     CashierReceiptDecision,
     MemberApplicationApprovalDecision,
@@ -792,6 +793,167 @@ async def list_branch_manager_pending_applications(
             )
         )
     return results
+
+
+async def list_approved_member_applications(
+    db: Session,
+    user: User,
+    branch_code: str | None = None,
+) -> list[ApprovedMemberOut]:
+    role = db.get(Role, user.role_id)
+    if not role:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "User role not found")
+
+    query = (
+        db.query(MemberApplication)
+        .join(Office, Office.id == MemberApplication.branch_office_id)
+        .filter(
+            MemberApplication.application_status == "approved",
+            Office.office_type == "branch",
+        )
+    )
+    scope_office = None
+    scope_type = None
+    full_details = role.code == "SUPER_ADMIN"
+
+    branch_roles = {"CASHIER", "BRANCH_ACCOUNTANT", "BRANCH_MANAGER"}
+    district_roles = {"DISTRICT_ACCOUNTANT", "DISTRICT_MANAGER"}
+    state_roles = {"STATE_ACCOUNTANT", "STATE_MANAGER", "STATE_COORDINATOR"}
+
+    if role.code != "SUPER_ADMIN":
+        scope_office = db.get(Office, user.office_id)
+        if role.code in branch_roles:
+            scope_type = "branch"
+            if not scope_office or scope_office.office_type != scope_type:
+                raise HTTPException(
+                    status.HTTP_400_BAD_REQUEST,
+                    "Your account must be assigned to a branch",
+                )
+            query = query.filter(Office.id == scope_office.id)
+        elif role.code in district_roles:
+            scope_type = "district"
+            if not scope_office or scope_office.office_type != scope_type:
+                raise HTTPException(
+                    status.HTTP_400_BAD_REQUEST,
+                    "Your account must be assigned to a district office",
+                )
+            query = query.filter(Office.district_id == scope_office.id)
+        elif role.code in state_roles:
+            scope_type = "state"
+            if not scope_office or scope_office.office_type != scope_type:
+                raise HTTPException(
+                    status.HTTP_400_BAD_REQUEST,
+                    "Your account must be assigned to a state office",
+                )
+            query = query.filter(Office.state_id == scope_office.id)
+        else:
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                "Your role cannot view approved member applications",
+            )
+
+    if branch_code:
+        selected_branch = (
+            db.query(Office)
+            .filter(
+                Office.code == branch_code,
+                Office.office_type == "branch",
+            )
+            .first()
+        )
+        if not selected_branch:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Branch not found")
+        if scope_type == "branch" and selected_branch.id != scope_office.id:
+            raise HTTPException(
+                status.HTTP_404_NOT_FOUND,
+                "Branch not found within your office scope",
+            )
+        if scope_type == "district" and selected_branch.district_id != scope_office.id:
+            raise HTTPException(
+                status.HTTP_404_NOT_FOUND,
+                "Branch not found within your office scope",
+            )
+        if scope_type == "state" and selected_branch.state_id != scope_office.id:
+            raise HTTPException(
+                status.HTTP_404_NOT_FOUND,
+                "Branch not found within your office scope",
+            )
+        query = query.filter(Office.id == selected_branch.id)
+
+    applications = query.order_by(
+        MemberApplication.approved_at.desc(),
+        MemberApplication.id.desc(),
+    ).all()
+    result = []
+    for application in applications:
+        branch = db.get(Office, application.branch_office_id)
+        district = db.get(Office, branch.district_id) if branch.district_id else None
+        state = db.get(Office, branch.state_id) if branch.state_id else None
+        registered_by = None
+        if application.registered_by_name:
+            registered_by = RegisteredByOut(
+                referral_code=application.registered_by_referral_code,
+                staff_code=application.registered_by_staff_code or "",
+                name=application.registered_by_name,
+                role=application.registered_by_role or "",
+            )
+
+        member = ApprovedMemberOut(
+            application_code=application.application_code,
+            member_code=application.member_code,
+            full_name=application.full_name,
+            phone=application.phone,
+            branch_code=branch.code,
+            branch_name=branch.name,
+            district_code=district.code if district else None,
+            district_name=district.name if district else None,
+            state_code=state.code if state else None,
+            state_name=state.name if state else None,
+            payment_method=application.payment_method,
+            payment_status=application.payment_status,
+            membership_fee=application.membership_fee,
+            registered_by=registered_by,
+            approved_at=application.approved_at,
+            created_at=application.created_at,
+        )
+
+        if full_details:
+            referred_by = (
+                db.get(User, application.referred_by_user_id)
+                if application.referred_by_user_id
+                else None
+            )
+            approver = db.get(User, application.approved_by) if application.approved_by else None
+            approver_role = db.get(Role, approver.role_id) if approver else None
+            member = member.model_copy(
+                update={
+                    "date_of_birth": application.date_of_birth,
+                    "email": application.email,
+                    "address": application.address,
+                    "aadhaar_last4": application.aadhaar_last4,
+                    "aadhaar_front_url": await create_private_download_url(
+                        application.aadhaar_front_key
+                    ),
+                    "aadhaar_back_url": await create_private_download_url(
+                        application.aadhaar_back_key
+                    ),
+                    "payment_transaction_id": application.payment_transaction_id,
+                    "payment_screenshot_url": (
+                        await create_private_download_url(application.payment_proof_key)
+                        if application.payment_proof_key
+                        else None
+                    ),
+                    "nominee_name": application.nominee_name,
+                    "nominee_relationship": application.nominee_relationship,
+                    "nominee_phone": application.nominee_phone,
+                    "referral_code": application.referral_code,
+                    "referral_person_name": referred_by.full_name if referred_by else None,
+                    "approved_by_name": approver.full_name if approver else None,
+                    "approved_by_role": approver_role.name if approver_role else None,
+                }
+            )
+        result.append(member)
+    return result
 
 
 def decide_member_application(
