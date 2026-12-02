@@ -7,14 +7,14 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.dependencies import require_roles
+from app.core.dependencies import get_current_user, require_roles
 from app.models.user import User
 from app.schemas.member_registration import (
-    AgentReferralCodeOut,
     MemberApplicationApprovalDecision,
     MemberApplicationApprovalOut,
     MemberApplicationSubmission,
     MemberApplicationSubmissionOut,
+    ReferralCodeOut,
     CashAccountantDecision,
     CashierReceiptDecision,
     PaymentVerificationDecision,
@@ -114,38 +114,38 @@ async def submit_member_application(
 
 @router.post(
     "/member-registration/referral-code",
-    response_model=AgentReferralCodeOut,
+    response_model=ReferralCodeOut,
     status_code=status.HTTP_201_CREATED,
-    tags=["Collection Agent - Referral APIs"],
+    tags=["Staff - Referral APIs"],
 )
 def create_my_referral_code(
     db: Session = Depends(get_db),
-    user: User = Depends(require_roles("COLLECTION_AGENT")),
+    user: User = Depends(get_current_user),
 ):
-    return member_registration_service.create_agent_referral_code(db, user)
+    return member_registration_service.create_referral_code(db, user)
 
 
 @router.get(
     "/member-registration/referral-code",
-    response_model=AgentReferralCodeOut,
-    tags=["Collection Agent - Referral APIs"],
+    response_model=ReferralCodeOut,
+    tags=["Staff - Referral APIs"],
 )
 def get_my_referral_code(
     db: Session = Depends(get_db),
-    user: User = Depends(require_roles("COLLECTION_AGENT")),
+    user: User = Depends(get_current_user),
 ):
-    return member_registration_service.get_agent_referral_code(db, user)
+    return member_registration_service.get_referral_code(db, user)
 
 
 @router.get(
     "/member-registration/referral-codes/{referral_code}",
-    response_model=AgentReferralCodeOut,
-    tags=["Collection Agent - Referral APIs"],
+    response_model=ReferralCodeOut,
+    tags=["Staff - Referral APIs"],
 )
 def get_referral_person(
     referral_code: str,
     db: Session = Depends(get_db),
-    _=Depends(require_roles("COLLECTION_AGENT", "MEMBER_SERVICE")),
+    _=Depends(get_current_user),
 ):
     return member_registration_service.get_referral_person(db, referral_code)
 

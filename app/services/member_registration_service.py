@@ -21,13 +21,13 @@ from app.models.office import Office
 from app.models.role import Role
 from app.models.user import User
 from app.schemas.member_registration import (
-    AgentReferralCodeOut,
     CashAccountantDecision,
     CashierReceiptDecision,
     MemberApplicationApprovalDecision,
     MemberApplicationApprovalOut,
     MemberApplicationSubmission,
     MemberApplicationSubmissionOut,
+    ReferralCodeOut,
     PendingCashApplicationOut,
     PaymentVerificationDecision,
     PaymentVerificationOut,
@@ -158,11 +158,8 @@ async def submit_member_application(
             )
             .first()
         )
-        referral_role = db.get(Role, referral_user.role_id) if referral_user else None
         if (
             referral_user is None
-            or referral_role is None
-            or referral_role.code != "COLLECTION_AGENT"
             or not is_office_active(db, referral_user.office_id)
         ):
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Referral code not found")
@@ -281,31 +278,21 @@ async def submit_member_application(
     )
 
 
-def _require_collection_agent(db: Session, user: User) -> None:
-    role = db.get(Role, user.role_id)
-    if not role or role.code != "COLLECTION_AGENT":
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN,
-            "Only collection agents can create a referral code",
-        )
-
-
-def _referral_code_out(user: User) -> AgentReferralCodeOut:
+def _referral_code_out(user: User) -> ReferralCodeOut:
     if not user.referral_code:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Referral code not found")
-    return AgentReferralCodeOut(
+    return ReferralCodeOut(
         referral_code=user.referral_code,
         person_name=user.full_name,
     )
 
 
-def create_agent_referral_code(db: Session, user: User) -> AgentReferralCodeOut:
-    _require_collection_agent(db, user)
+def create_referral_code(db: Session, user: User) -> ReferralCodeOut:
     if user.referral_code:
         return _referral_code_out(user)
 
     for _ in range(3):
-        user.referral_code = f"CA-{secrets.token_hex(6).upper()}"
+        user.referral_code = f"ST-{secrets.token_hex(6).upper()}"
         try:
             db.commit()
         except IntegrityError:
@@ -323,20 +310,16 @@ def create_agent_referral_code(db: Session, user: User) -> AgentReferralCodeOut:
     )
 
 
-def get_agent_referral_code(db: Session, user: User) -> AgentReferralCodeOut:
-    _require_collection_agent(db, user)
+def get_referral_code(db: Session, user: User) -> ReferralCodeOut:
     return _referral_code_out(user)
 
 
 def get_referral_person(
     db: Session,
     code: str,
-) -> AgentReferralCodeOut:
+) -> ReferralCodeOut:
     user = db.query(User).filter(User.referral_code == code.upper()).first()
     if not user or not user.is_active or not is_office_active(db, user.office_id):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Referral code not found")
-    role = db.get(Role, user.role_id)
-    if not role or role.code != "COLLECTION_AGENT":
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Referral code not found")
     return _referral_code_out(user)
 

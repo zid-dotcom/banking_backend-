@@ -127,7 +127,7 @@ class MemberApplicationSubmissionOut(BaseModel):
     registered_by: RegisteredByOut
 
 
-class AgentReferralCodeOut(BaseModel):
+class ReferralCodeOut(BaseModel):
     referral_code: str
     person_name: str
 
