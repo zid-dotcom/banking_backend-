@@ -13,3 +13,4 @@ class MeResponse(BaseModel):
     role_name: str
     office_code: str
     office_name: str
+    referral_code: str | None = None

@@ -29,7 +29,12 @@ tags_metadata = [
     {"name": "Super Admin Deposit Scheme APIs", "description": "Configure one-time fixed-deposit schemes. SUPER_ADMIN only."},
     {"name": "Super Admin Savings Scheme APIs", "description": "Configure flexible-deposit savings schemes. SUPER_ADMIN only."},
     {"name": "Super Admin Member Registration Settings", "description": "Configure membership fees and payment QR images. SUPER_ADMIN only."},
-    {"name": "Member Registration APIs", "description": "Branch-scoped member registration workflows."},
+    {"name": "Member Registration - Shared Staff APIs"},
+    {"name": "Collection Agent - Referral APIs"},
+    {"name": "Branch Accountant - Payment Review APIs"},
+    {"name": "District Accountant - Online Payment APIs"},
+    {"name": "Cashier - Cash Receipt APIs"},
+    {"name": "Branch Manager - Final Approval APIs"},
     {"name": "HR Head Employee APIs", "description": "Manage employee records and designations. HR_HEAD and SUPER_ADMIN."},
     {"name": "HR Head Office APIs", "description": "List active offices for HR workflows. HR_HEAD and SUPER_ADMIN."},
     {"name": "Central Dashboard APIs", "description": "CEO, GM, and SUPER_ADMIN read-only dashboard."},
@@ -71,3 +76,30 @@ app.include_router(roles.router)
 @app.get("/", include_in_schema=False)
 def health():
     return {"status": "ok"}
+
+
+_default_openapi = app.openapi
+_member_registration_tags = {
+    "Member Registration - Shared Staff APIs",
+    "Collection Agent - Referral APIs",
+    "Branch Accountant - Payment Review APIs",
+    "District Accountant - Online Payment APIs",
+    "Cashier - Cash Receipt APIs",
+    "Branch Manager - Final Approval APIs",
+}
+
+
+def openapi_without_member_registration_summaries():
+    schema = _default_openapi()
+    for path_item in schema.get("paths", {}).values():
+        for operation in path_item.values():
+            if not isinstance(operation, dict):
+                continue
+            if _member_registration_tags.intersection(operation.get("tags", [])):
+                operation.pop("summary", None)
+                operation.pop("description", None)
+    app.openapi_schema = schema
+    return schema
+
+
+app.openapi = openapi_without_member_registration_summaries

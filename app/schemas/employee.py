@@ -70,6 +70,7 @@ class EmployeeOut(BaseModel):
     role_name: str
     office_code: str | None
     created_by: EmployeeCreatorOut
+    referral_code: str | None = None
     phone: str | None
     email: str | None
     address: str | None

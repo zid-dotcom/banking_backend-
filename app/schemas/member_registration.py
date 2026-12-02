@@ -20,6 +20,7 @@ class RegistrationOfficeOptionsOut(BaseModel):
 class MemberApplicationSubmission(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
+    payment_method: Literal["online", "cash"] = "online"
     full_name: str = Field(min_length=2, max_length=150)
     date_of_birth: str | None = Field(default=None, max_length=10)
     phone: str = Field(min_length=7, max_length=16)
@@ -31,7 +32,7 @@ class MemberApplicationSubmission(BaseModel):
     nominee_relationship: str | None = Field(default=None, max_length=60)
     nominee_phone: str | None = Field(default=None, min_length=7, max_length=16)
     referral_code: str | None = Field(default=None, min_length=4, max_length=20)
-    payment_transaction_id: str = Field(min_length=3, max_length=120)
+    payment_transaction_id: str | None = Field(default=None, min_length=3, max_length=120)
 
     @field_validator(
         "date_of_birth",
@@ -102,15 +103,28 @@ class MemberApplicationSubmission(BaseModel):
             raise ValueError(
                 "Provide nominee_name, nominee_relationship, and nominee_phone together"
             )
+        if self.payment_method == "online" and not self.payment_transaction_id:
+            raise ValueError("payment_transaction_id is required for online payments")
+        if self.payment_method == "cash" and self.payment_transaction_id:
+            raise ValueError("payment_transaction_id is only used for online payments")
         return self
+
+
+class RegisteredByOut(BaseModel):
+    referral_code: str | None
+    staff_code: str
+    name: str
+    role: str
 
 
 class MemberApplicationSubmissionOut(BaseModel):
     application_code: str
     branch_office_code: str
     membership_fee: Decimal
+    payment_method: str
     payment_status: str
     application_status: str
+    registered_by: RegisteredByOut
 
 
 class AgentReferralCodeOut(BaseModel):
@@ -125,19 +139,22 @@ class PendingPaymentApplicationOut(BaseModel):
     payment_transaction_id: str
     membership_fee: Decimal
     payment_screenshot_url: str
+    payment_method: str
+    payment_status: str
     referral_code: str | None
     referral_person_name: str | None
+    registered_by: RegisteredByOut | None = None
     created_at: datetime
 
 
 class PaymentVerificationDecision(BaseModel):
-    status: Literal["credited", "rejected"]
+    status: Literal["credited", "not_credited"]
     note: str | None = Field(default=None, max_length=1000)
 
     @model_validator(mode="after")
-    def require_rejection_note(self) -> Self:
-        if self.status == "rejected" and not (self.note and self.note.strip()):
-            raise ValueError("A note is required when rejecting payment")
+    def require_not_credited_note(self) -> Self:
+        if self.status == "not_credited" and not (self.note and self.note.strip()):
+            raise ValueError("A note is required when marking payment not credited")
         return self
 
 
@@ -146,3 +163,72 @@ class PaymentVerificationOut(BaseModel):
     payment_status: str
     application_status: str
     payment_review_note: str | None
+
+
+class PendingCashApplicationOut(BaseModel):
+    application_code: str
+    full_name: str
+    phone: str
+    address: str
+    aadhaar_last4: str
+    membership_fee: Decimal
+    payment_status: str
+    registered_by: RegisteredByOut | None
+    created_at: datetime
+
+
+class CashierReceiptDecision(BaseModel):
+    status: Literal["received", "not_received"]
+    note: str | None = Field(default=None, max_length=1000)
+
+    @model_validator(mode="after")
+    def require_note_when_not_received(self) -> Self:
+        if self.status == "not_received" and not (self.note and self.note.strip()):
+            raise ValueError("A note is required when cash was not received")
+        return self
+
+
+class CashAccountantDecision(BaseModel):
+    status: Literal["approved", "not_approved"]
+    note: str | None = Field(default=None, max_length=1000)
+
+    @model_validator(mode="after")
+    def require_note_when_not_approved(self) -> Self:
+        if self.status == "not_approved" and not (self.note and self.note.strip()):
+            raise ValueError("A note is required when cash is not approved")
+        return self
+
+
+class MemberApplicationApprovalDecision(BaseModel):
+    status: Literal["approved", "rejected"]
+    note: str | None = Field(default=None, max_length=1000)
+
+    @model_validator(mode="after")
+    def require_rejection_note(self) -> Self:
+        if self.status == "rejected" and not (self.note and self.note.strip()):
+            raise ValueError("A note is required when rejecting membership")
+        return self
+
+
+class MemberApplicationApprovalOut(BaseModel):
+    application_code: str
+    member_code: str | None
+    application_status: str
+    rejection_reason: str | None
+
+
+class PendingManagerApprovalOut(BaseModel):
+    application_code: str
+    full_name: str
+    date_of_birth: date | None
+    phone: str
+    email: str | None
+    address: str
+    aadhaar_last4: str
+    aadhaar_front_url: str
+    aadhaar_back_url: str
+    payment_transaction_id: str | None
+    membership_fee: Decimal
+    payment_method: str
+    registered_by: RegisteredByOut | None
+    created_at: datetime

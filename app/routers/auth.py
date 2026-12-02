@@ -44,4 +44,5 @@ def me(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
         role_name=role.name,
         office_code=office.code,
         office_name=office.name,
+        referral_code=user.referral_code,
     )

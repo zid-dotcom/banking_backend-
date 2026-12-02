@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.access import is_office_active
+from app.models.employee import Employee
 from app.models.member_application import MemberApplication
 from app.models.member_registration_settings import MemberRegistrationSettings
 from app.models.office import Office
@@ -21,11 +22,18 @@ from app.models.role import Role
 from app.models.user import User
 from app.schemas.member_registration import (
     AgentReferralCodeOut,
+    CashAccountantDecision,
+    CashierReceiptDecision,
+    MemberApplicationApprovalDecision,
+    MemberApplicationApprovalOut,
     MemberApplicationSubmission,
     MemberApplicationSubmissionOut,
+    PendingCashApplicationOut,
     PaymentVerificationDecision,
     PaymentVerificationOut,
+    PendingManagerApprovalOut,
     PendingPaymentApplicationOut,
+    RegisteredByOut,
 )
 from app.services.cost_centre_service import lock_cost_centre_for_branch
 from app.services.object_storage_service import (
@@ -55,6 +63,22 @@ def _aadhaar_cipher() -> tuple[Fernet, bytes]:
         ) from exc
 
 
+def _registered_by(db: Session, user: User) -> RegisteredByOut:
+    role = db.get(Role, user.role_id)
+    if not role:
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "Registering staff role not found",
+        )
+    employee = db.get(Employee, user.employee_id) if user.employee_id else None
+    return RegisteredByOut(
+        referral_code=user.referral_code,
+        staff_code=employee.employee_code if employee else user.username,
+        name=user.full_name,
+        role=role.name,
+    )
+
+
 async def _cleanup_uploaded_objects(object_keys: list[str]) -> None:
     try:
         await delete_private_objects(object_keys)
@@ -67,7 +91,7 @@ async def submit_member_application(
     data: MemberApplicationSubmission,
     aadhaar_front: UploadFile,
     aadhaar_back: UploadFile,
-    payment_screenshot: UploadFile,
+    payment_screenshot: UploadFile | None,
     submitted_by: User,
 ) -> MemberApplicationSubmissionOut:
     branch = db.get(Office, submitted_by.office_id)
@@ -82,6 +106,18 @@ async def submit_member_application(
         raise HTTPException(
             status.HTTP_409_CONFLICT,
             "Member registration fee and payment QR have not been configured",
+        )
+
+    if data.payment_method == "online":
+        if not data.payment_transaction_id or payment_screenshot is None:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "Online payment requires transaction ID and payment screenshot",
+            )
+    elif payment_screenshot is not None:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "Payment screenshot is only required for online payments",
         )
 
     cipher, lookup_key = _aadhaar_cipher()
@@ -99,7 +135,7 @@ async def submit_member_application(
             status.HTTP_409_CONFLICT,
             "An application with this Aadhaar number already exists",
         )
-    if (
+    if data.payment_transaction_id and (
         db.query(MemberApplication.id)
         .filter(
             MemberApplication.payment_transaction_id
@@ -130,16 +166,20 @@ async def submit_member_application(
             or not is_office_active(db, referral_user.office_id)
         ):
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Referral code not found")
+    registered_by = _registered_by(db, submitted_by)
 
     documents = [
         ("aadhaar_front", aadhaar_front, "member-registration/documents/aadhaar"),
         ("aadhaar_back", aadhaar_back, "member-registration/documents/aadhaar"),
-        (
-            "payment_screenshot",
-            payment_screenshot,
-            "member-registration/documents/payments",
-        ),
     ]
+    if payment_screenshot is not None:
+        documents.append(
+            (
+                "payment_screenshot",
+                payment_screenshot,
+                "member-registration/documents/payments",
+            )
+        )
     validated_uploads = []
     for label, upload, key_prefix in documents:
         image_data, content_type, extension = await read_image_upload(upload)
@@ -186,19 +226,34 @@ async def submit_member_application(
         nominee_name=data.nominee_name,
         nominee_relationship=data.nominee_relationship,
         nominee_phone=data.nominee_phone,
+        payment_method=data.payment_method,
         payment_transaction_id=data.payment_transaction_id,
-        payment_proof_key=document_keys["payment_screenshot"],
+        payment_proof_key=document_keys.get("payment_screenshot"),
         membership_fee=settings.membership_fee,
-        payment_status="pending_verification",
-        application_status="payment_pending",
+        payment_status=(
+            "pending_verification"
+            if data.payment_method == "online"
+            else "cash_pending_cashier"
+        ),
+        application_status=(
+            "payment_pending"
+        ),
         branch_office_id=branch.id,
         submitted_by=submitted_by.id,
+        registered_by_referral_code=submitted_by.referral_code,
+        registered_by_staff_code=registered_by.staff_code,
+        registered_by_name=submitted_by.full_name,
+        registered_by_role=registered_by.role,
         referral_code=referral_user.referral_code if referral_user else None,
         referred_by_user_id=referral_user.id if referral_user else None,
     )
     db.add(application)
     try:
         db.commit()
+    except HTTPException:
+        db.rollback()
+        await _cleanup_uploaded_objects(uploaded_keys)
+        raise
     except IntegrityError as exc:
         db.rollback()
         await _cleanup_uploaded_objects(uploaded_keys)
@@ -219,8 +274,10 @@ async def submit_member_application(
         application_code=application.application_code,
         branch_office_code=branch.code,
         membership_fee=application.membership_fee,
+        payment_method=application.payment_method,
         payment_status=application.payment_status,
         application_status=application.application_status,
+        registered_by=registered_by,
     )
 
 
@@ -298,7 +355,15 @@ async def list_pending_payment_applications(
         db.query(MemberApplication)
         .filter(
             MemberApplication.branch_office_id == branch.id,
-            MemberApplication.payment_status == "pending_verification",
+            MemberApplication.payment_method == "online",
+            MemberApplication.payment_status.in_(
+                (
+                    "pending_verification",
+                    "not_credited",
+                    "district_credited",
+                    "district_not_credited",
+                )
+            ),
         )
         .order_by(MemberApplication.created_at)
         .all()
@@ -315,13 +380,27 @@ async def list_pending_payment_applications(
                 application_code=application.application_code,
                 full_name=application.full_name,
                 phone=application.phone,
-                payment_transaction_id=application.payment_transaction_id,
+                payment_transaction_id=application.payment_transaction_id or "",
                 membership_fee=application.membership_fee,
-                payment_screenshot_url=await create_private_download_url(
-                    application.payment_proof_key
+                payment_screenshot_url=(
+                    await create_private_download_url(application.payment_proof_key)
+                    if application.payment_proof_key
+                    else ""
                 ),
+                payment_method=application.payment_method,
+                payment_status=application.payment_status,
                 referral_code=application.referral_code,
                 referral_person_name=referral_person.full_name if referral_person else None,
+                registered_by=(
+                    RegisteredByOut(
+                        referral_code=application.registered_by_referral_code,
+                        staff_code=application.registered_by_staff_code or "",
+                        name=application.registered_by_name or "",
+                        role=application.registered_by_role or "",
+                    )
+                    if application.registered_by_name
+                    else None
+                ),
                 created_at=application.created_at,
             )
         )
@@ -351,10 +430,19 @@ def verify_member_application_payment(
     )
     if not application:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Member application not found")
-    if application.payment_status != "pending_verification":
+    if application.payment_method != "online":
         raise HTTPException(
             status.HTTP_409_CONFLICT,
-            "Application payment has already been reviewed",
+            "This payment-verification endpoint is for online payments only",
+        )
+    if application.payment_status not in (
+        "pending_verification",
+        "not_credited",
+        "district_not_credited",
+    ):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Application is not awaiting Branch Accountant verification",
         )
     if application.submitted_by == reviewer.id:
         raise HTTPException(
@@ -363,12 +451,18 @@ def verify_member_application_payment(
         )
 
     if decision.status == "credited":
-        lock_cost_centre_for_branch(db, branch.id)
+        try:
+            lock_cost_centre_for_branch(db, branch.id)
+        except HTTPException:
+            db.rollback()
+            raise
         application.payment_status = "credited"
         application.application_status = "approval_pending"
+        application.branch_forwarded_to_manager_by_user_id = reviewer.id
+        application.branch_forwarded_to_manager_at = datetime.utcnow()
     else:
-        application.payment_status = "rejected"
-        application.application_status = "rejected"
+        application.payment_status = "not_credited"
+        application.application_status = "payment_pending"
     application.payment_reviewed_by = reviewer.id
     application.payment_reviewed_at = datetime.utcnow()
     application.payment_review_note = decision.note.strip() if decision.note else None
@@ -382,6 +476,591 @@ def verify_member_application_payment(
             "Could not save payment verification",
         ) from exc
 
+    return PaymentVerificationOut(
+        application_code=application.application_code,
+        payment_status=application.payment_status,
+        application_status=application.application_status,
+        payment_review_note=application.payment_review_note,
+    )
+
+
+def _require_role(db: Session, user: User, role_code: str) -> None:
+    role = db.get(Role, user.role_id)
+    if not role or role.code != role_code:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            f"Only {role_code.replace('_', ' ').title()} can perform this action",
+        )
+
+
+def _branch_accountant_branch(db: Session, user: User) -> Office:
+    _require_role(db, user, "BRANCH_ACCOUNTANT")
+    branch = db.get(Office, user.office_id)
+    if not branch or branch.office_type != "branch":
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Your account must be assigned to a branch",
+        )
+    if not branch.district_id:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Your branch has no district office assigned",
+        )
+    return branch
+
+
+def forward_member_application_to_district(
+    db: Session,
+    application_code: str,
+    accountant: User,
+) -> PaymentVerificationOut:
+    branch = _branch_accountant_branch(db, accountant)
+    district_accountants = (
+        db.query(User)
+        .join(Role, Role.id == User.role_id)
+        .filter(
+            User.office_id == branch.district_id,
+            User.is_active.is_(True),
+            Role.code == "DISTRICT_ACCOUNTANT",
+        )
+        .order_by(User.id)
+        .all()
+    )
+    if not any(is_office_active(db, user.office_id) for user in district_accountants):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "No active District Accountant is assigned to this district",
+        )
+
+    application = (
+        db.query(MemberApplication)
+        .filter(
+            MemberApplication.application_code == application_code,
+            MemberApplication.branch_office_id == branch.id,
+        )
+        .with_for_update()
+        .first()
+    )
+    if not application:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Member application not found")
+    if application.payment_method != "online":
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Only online-payment applications can be forwarded for bank verification",
+        )
+    if application.payment_status not in (
+        "pending_verification",
+        "not_credited",
+        "district_not_credited",
+    ):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Application is not eligible for District Accountant verification",
+        )
+
+    application.payment_status = "awaiting_district_verification"
+    application.district_forwarded_by_user_id = accountant.id
+    application.district_forwarded_at = datetime.utcnow()
+    try:
+        db.commit()
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.exception("Failed to forward member application to district accountant")
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "Could not forward application to District Accountant",
+        ) from exc
+    return PaymentVerificationOut(
+        application_code=application.application_code,
+        payment_status=application.payment_status,
+        application_status=application.application_status,
+        payment_review_note=None,
+    )
+
+
+async def list_district_pending_payment_applications(
+    db: Session,
+    district_accountant: User,
+) -> list[PendingPaymentApplicationOut]:
+    _require_role(db, district_accountant, "DISTRICT_ACCOUNTANT")
+    district = db.get(Office, district_accountant.office_id)
+    if not district or district.office_type != "district":
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Your account must be assigned to a district office",
+        )
+    applications = (
+        db.query(MemberApplication)
+        .join(Office, Office.id == MemberApplication.branch_office_id)
+        .filter(
+            Office.district_id == district.id,
+            MemberApplication.payment_method == "online",
+            MemberApplication.payment_status == "awaiting_district_verification",
+        )
+        .order_by(MemberApplication.created_at)
+        .all()
+    )
+    result = []
+    for application in applications:
+        referral_person = (
+            db.get(User, application.referred_by_user_id)
+            if application.referred_by_user_id
+            else None
+        )
+        result.append(
+            PendingPaymentApplicationOut(
+                application_code=application.application_code,
+                full_name=application.full_name,
+                phone=application.phone,
+                payment_transaction_id=application.payment_transaction_id or "",
+                membership_fee=application.membership_fee,
+                payment_screenshot_url=(
+                    await create_private_download_url(application.payment_proof_key)
+                    if application.payment_proof_key
+                    else ""
+                ),
+                payment_method=application.payment_method,
+                payment_status=application.payment_status,
+                referral_code=application.referral_code,
+                referral_person_name=referral_person.full_name if referral_person else None,
+                registered_by=(
+                    RegisteredByOut(
+                        referral_code=application.registered_by_referral_code,
+                        staff_code=application.registered_by_staff_code or "",
+                        name=application.registered_by_name or "",
+                        role=application.registered_by_role or "",
+                    )
+                    if application.registered_by_name
+                    else None
+                ),
+                created_at=application.created_at,
+            )
+        )
+    return result
+
+
+def verify_member_application_payment_as_district(
+    db: Session,
+    application_code: str,
+    decision: PaymentVerificationDecision,
+    district_accountant: User,
+) -> PaymentVerificationOut:
+    _require_role(db, district_accountant, "DISTRICT_ACCOUNTANT")
+    district = db.get(Office, district_accountant.office_id)
+    if not district or district.office_type != "district":
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Your account must be assigned to a district office",
+        )
+    application = (
+        db.query(MemberApplication)
+        .join(Office, Office.id == MemberApplication.branch_office_id)
+        .filter(
+            MemberApplication.application_code == application_code,
+            Office.district_id == district.id,
+        )
+        .with_for_update()
+        .first()
+    )
+    if not application:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Member application not found")
+    if (
+        application.payment_method != "online"
+        or application.payment_status != "awaiting_district_verification"
+    ):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Application is not awaiting District Accountant verification",
+        )
+    if application.submitted_by == district_accountant.id:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "The staff member who submitted the application cannot verify its payment",
+        )
+
+    branch = db.get(Office, application.branch_office_id)
+    if decision.status == "credited":
+        try:
+            lock_cost_centre_for_branch(db, branch.id)
+        except HTTPException:
+            db.rollback()
+            raise
+        application.payment_status = "district_credited"
+    else:
+        application.payment_status = "district_not_credited"
+    application.district_verified_by_user_id = district_accountant.id
+    application.district_verified_at = datetime.utcnow()
+    application.district_verification_note = decision.note.strip() if decision.note else None
+    try:
+        db.commit()
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.exception("Failed to save District Accountant payment verification")
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "Could not save District Accountant verification",
+        ) from exc
+    return PaymentVerificationOut(
+        application_code=application.application_code,
+        payment_status=application.payment_status,
+        application_status=application.application_status,
+        payment_review_note=application.district_verification_note,
+    )
+
+
+def forward_district_credited_application_to_manager(
+    db: Session,
+    application_code: str,
+    accountant: User,
+) -> PaymentVerificationOut:
+    branch = _branch_accountant_branch(db, accountant)
+    application = (
+        db.query(MemberApplication)
+        .filter(
+            MemberApplication.application_code == application_code,
+            MemberApplication.branch_office_id == branch.id,
+        )
+        .with_for_update()
+        .first()
+    )
+    if not application:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Member application not found")
+    if (
+        application.payment_method != "online"
+        or application.payment_status != "district_credited"
+    ):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Only District Accountant-credited applications can be forwarded to the Branch Manager",
+        )
+    application.payment_status = "credited"
+    application.application_status = "approval_pending"
+    application.branch_forwarded_to_manager_by_user_id = accountant.id
+    application.branch_forwarded_to_manager_at = datetime.utcnow()
+    try:
+        db.commit()
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.exception("Failed to forward credited application to branch manager")
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "Could not forward application to Branch Manager",
+        ) from exc
+    return PaymentVerificationOut(
+        application_code=application.application_code,
+        payment_status=application.payment_status,
+        application_status=application.application_status,
+        payment_review_note=application.district_verification_note,
+    )
+
+
+async def list_branch_manager_pending_applications(
+    db: Session,
+    manager: User,
+) -> list[PendingManagerApprovalOut]:
+    _require_role(db, manager, "BRANCH_MANAGER")
+    branch = db.get(Office, manager.office_id)
+    if not branch or branch.office_type != "branch":
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Your account must be assigned to a branch",
+        )
+    applications = (
+        db.query(MemberApplication)
+        .filter(
+            MemberApplication.branch_office_id == branch.id,
+            MemberApplication.payment_method.in_(("online", "cash")),
+            MemberApplication.payment_status.in_(("credited", "cash_approved")),
+            MemberApplication.application_status == "approval_pending",
+        )
+        .order_by(MemberApplication.created_at)
+        .all()
+    )
+    results = []
+    for application in applications:
+        registered_by = None
+        if application.registered_by_name:
+            registered_by = RegisteredByOut(
+                referral_code=application.registered_by_referral_code,
+                staff_code=application.registered_by_staff_code or "",
+                name=application.registered_by_name,
+                role=application.registered_by_role or "",
+            )
+        results.append(
+            PendingManagerApprovalOut(
+                application_code=application.application_code,
+                full_name=application.full_name,
+                date_of_birth=application.date_of_birth,
+                phone=application.phone,
+                email=application.email,
+                address=application.address,
+                aadhaar_last4=application.aadhaar_last4,
+                aadhaar_front_url=await create_private_download_url(
+                    application.aadhaar_front_key
+                ),
+                aadhaar_back_url=await create_private_download_url(
+                    application.aadhaar_back_key
+                ),
+                payment_transaction_id=application.payment_transaction_id,
+                membership_fee=application.membership_fee,
+                payment_method=application.payment_method,
+                registered_by=registered_by,
+                created_at=application.created_at,
+            )
+        )
+    return results
+
+
+def decide_member_application(
+    db: Session,
+    application_code: str,
+    decision: MemberApplicationApprovalDecision,
+    manager: User,
+) -> MemberApplicationApprovalOut:
+    _require_role(db, manager, "BRANCH_MANAGER")
+    branch = db.get(Office, manager.office_id)
+    if not branch or branch.office_type != "branch":
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Your account must be assigned to a branch",
+        )
+    application = (
+        db.query(MemberApplication)
+        .filter(
+            MemberApplication.application_code == application_code,
+            MemberApplication.branch_office_id == branch.id,
+            MemberApplication.payment_method.in_(("online", "cash")),
+            MemberApplication.payment_status.in_(("credited", "cash_approved")),
+            MemberApplication.application_status == "approval_pending",
+        )
+        .with_for_update()
+        .first()
+    )
+    if not application:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            "Payment-approved application pending manager approval not found",
+        )
+
+    if decision.status == "approved":
+        application.application_status = "approved"
+        application.member_code = f"MEM-{uuid4().hex[:12].upper()}"
+        application.rejection_reason = None
+    else:
+        application.application_status = "rejected"
+        application.rejection_reason = decision.note.strip()
+    application.approved_by = manager.id
+    application.approved_at = datetime.utcnow()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Could not assign a unique member code; retry the approval",
+        ) from exc
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.exception("Failed to save Branch Manager membership decision")
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "Could not save membership decision",
+        ) from exc
+    return MemberApplicationApprovalOut(
+        application_code=application.application_code,
+        member_code=application.member_code,
+        application_status=application.application_status,
+        rejection_reason=application.rejection_reason,
+    )
+
+
+def _cash_application_out(application: MemberApplication) -> PendingCashApplicationOut:
+    registered_by = None
+    if application.registered_by_name:
+        registered_by = RegisteredByOut(
+            referral_code=application.registered_by_referral_code,
+            staff_code=application.registered_by_staff_code or "",
+            name=application.registered_by_name,
+            role=application.registered_by_role or "",
+        )
+    return PendingCashApplicationOut(
+        application_code=application.application_code,
+        full_name=application.full_name,
+        phone=application.phone,
+        address=application.address,
+        aadhaar_last4=application.aadhaar_last4,
+        membership_fee=application.membership_fee,
+        payment_status=application.payment_status,
+        registered_by=registered_by,
+        created_at=application.created_at,
+    )
+
+
+def _cashier_branch(db: Session, cashier: User) -> Office:
+    _require_role(db, cashier, "CASHIER")
+    branch = db.get(Office, cashier.office_id)
+    if not branch or branch.office_type != "branch":
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Your account must be assigned to a branch to verify cash",
+        )
+    return branch
+
+
+def list_pending_cashier_applications(
+    db: Session,
+    cashier: User,
+) -> list[PendingCashApplicationOut]:
+    branch = _cashier_branch(db, cashier)
+    applications = (
+        db.query(MemberApplication)
+        .filter(
+            MemberApplication.branch_office_id == branch.id,
+            MemberApplication.payment_method == "cash",
+            MemberApplication.payment_status.in_(
+                ("cash_pending_cashier", "cash_not_received")
+            ),
+        )
+        .order_by(MemberApplication.created_at)
+        .all()
+    )
+    return [_cash_application_out(application) for application in applications]
+
+
+def verify_member_application_cash_receipt(
+    db: Session,
+    application_code: str,
+    decision: CashierReceiptDecision,
+    cashier: User,
+) -> PaymentVerificationOut:
+    branch = _cashier_branch(db, cashier)
+    application = (
+        db.query(MemberApplication)
+        .filter(
+            MemberApplication.application_code == application_code,
+            MemberApplication.branch_office_id == branch.id,
+            MemberApplication.payment_method == "cash",
+        )
+        .with_for_update()
+        .first()
+    )
+    if not application:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Cash member application not found")
+    if application.payment_status not in (
+        "cash_pending_cashier",
+        "cash_not_received",
+    ):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Application is not awaiting Cashier receipt verification",
+        )
+    if application.submitted_by == cashier.id:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "The staff member who submitted the application cannot verify its cash receipt",
+        )
+
+    now = datetime.utcnow()
+    if decision.status == "received":
+        try:
+            lock_cost_centre_for_branch(db, branch.id)
+        except HTTPException:
+            db.rollback()
+            raise
+        application.payment_status = "cash_received"
+        application.cash_received_by_user_id = cashier.id
+        application.cash_received_at = now
+    else:
+        application.payment_status = "cash_not_received"
+        application.cash_received_by_user_id = None
+        application.cash_received_at = None
+
+    application.cashier_reviewed_by_user_id = cashier.id
+    application.cashier_reviewed_at = now
+    application.cashier_review_note = decision.note.strip() if decision.note else None
+    try:
+        db.commit()
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.exception("Failed to save cashier cash-receipt verification")
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "Could not save Cashier receipt verification",
+        ) from exc
+    return PaymentVerificationOut(
+        application_code=application.application_code,
+        payment_status=application.payment_status,
+        application_status=application.application_status,
+        payment_review_note=application.cashier_review_note,
+    )
+
+
+def list_pending_cash_accountant_applications(
+    db: Session,
+    accountant: User,
+) -> list[PendingCashApplicationOut]:
+    branch = _branch_accountant_branch(db, accountant)
+    applications = (
+        db.query(MemberApplication)
+        .filter(
+            MemberApplication.branch_office_id == branch.id,
+            MemberApplication.payment_method == "cash",
+            MemberApplication.payment_status == "cash_received",
+        )
+        .order_by(MemberApplication.created_at)
+        .all()
+    )
+    return [_cash_application_out(application) for application in applications]
+
+
+def verify_member_application_cash(
+    db: Session,
+    application_code: str,
+    decision: CashAccountantDecision,
+    accountant: User,
+) -> PaymentVerificationOut:
+    branch = _branch_accountant_branch(db, accountant)
+    application = (
+        db.query(MemberApplication)
+        .filter(
+            MemberApplication.application_code == application_code,
+            MemberApplication.branch_office_id == branch.id,
+            MemberApplication.payment_method == "cash",
+        )
+        .with_for_update()
+        .first()
+    )
+    if not application:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Cash member application not found")
+    if application.payment_status != "cash_received":
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Application is not awaiting Branch Accountant cash approval",
+        )
+    if (
+        application.submitted_by == accountant.id
+        or application.cash_received_by_user_id == accountant.id
+    ):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "The registering or receiving staff member cannot approve the cash application",
+        )
+
+    if decision.status == "approved":
+        application.payment_status = "cash_approved"
+        application.application_status = "approval_pending"
+    application.payment_reviewed_by = accountant.id
+    application.payment_reviewed_at = datetime.utcnow()
+    application.payment_review_note = decision.note.strip() if decision.note else None
+    try:
+        db.commit()
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.exception("Failed to save Branch Accountant cash approval")
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "Could not save Branch Accountant cash approval",
+        ) from exc
     return PaymentVerificationOut(
         application_code=application.application_code,
         payment_status=application.payment_status,

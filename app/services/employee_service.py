@@ -26,6 +26,11 @@ def _to_out(db: Session, emp: Employee) -> EmployeeOut:
     role = db.get(Role, emp.designation_role_id)
     office = db.get(Office, emp.office_id) if emp.office_id else None
     creator = db.get(User, emp.created_by)
+    employee_user = (
+        db.query(User)
+        .filter(User.employee_id == emp.id)
+        .first()
+    )
     if not creator:
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "Employee creator record not found")
     creator_role = db.get(Role, creator.role_id)
@@ -45,6 +50,7 @@ def _to_out(db: Session, emp: Employee) -> EmployeeOut:
             role_code=creator_role.code,
             role_name=creator_role.name,
         ),
+        referral_code=employee_user.referral_code if employee_user else None,
         phone=emp.phone,
         email=emp.email,
         address=emp.address,
