@@ -429,12 +429,6 @@ def verify_member_application_payment(
             status.HTTP_409_CONFLICT,
             "Application is not awaiting Branch Accountant verification",
         )
-    if application.submitted_by == reviewer.id:
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN,
-            "The staff member who submitted the application cannot verify its payment",
-        )
-
     if decision.status == "credited":
         try:
             lock_cost_centre_for_branch(db, branch.id)
@@ -1166,12 +1160,6 @@ def verify_member_application_cash_receipt(
             status.HTTP_409_CONFLICT,
             "Application is not awaiting Cashier receipt verification",
         )
-    if application.submitted_by == cashier.id:
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN,
-            "The staff member who submitted the application cannot verify its cash receipt",
-        )
-
     now = datetime.utcnow()
     if decision.status == "received":
         try:
@@ -1249,13 +1237,10 @@ def verify_member_application_cash(
             status.HTTP_409_CONFLICT,
             "Application is not awaiting Branch Accountant cash approval",
         )
-    if (
-        application.submitted_by == accountant.id
-        or application.cash_received_by_user_id == accountant.id
-    ):
+    if application.cash_received_by_user_id == accountant.id:
         raise HTTPException(
             status.HTTP_403_FORBIDDEN,
-            "The registering or receiving staff member cannot approve the cash application",
+            "The staff member who received the cash cannot approve the cash application",
         )
 
     if decision.status == "approved":
