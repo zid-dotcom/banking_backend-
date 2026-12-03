@@ -1,4 +1,5 @@
 from fastapi import HTTPException, status
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -29,6 +30,7 @@ def _to_out(db: Session, office: Office) -> OfficeOut:
     return OfficeOut(
         id=office.id,
         code=office.code,
+        account_number_code=office.account_number_code,
         name=office.name,
         office_type=office.office_type,
         parent_code=parent.code if parent else None,
@@ -123,6 +125,57 @@ def create_office(db: Session, data: OfficeCreate) -> OfficeOut:
             f"{data.office_type.title()} office must be created under a {expected_parent_type} office",
         )
 
+    account_number_code = None
+    if data.office_type == "district":
+        central_office = (
+            db.query(Office)
+            .filter(Office.office_type == "central")
+            .with_for_update()
+            .first()
+        )
+        if not central_office:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "A central office is required to allocate district account codes",
+            )
+        last_account_code = (
+            db.query(func.max(Office.account_number_code))
+            .filter(Office.office_type == "district")
+            .scalar()
+        )
+    elif data.office_type == "branch":
+        district = (
+            db.query(Office)
+            .filter(Office.id == parent.id)
+            .with_for_update()
+            .first()
+        )
+        if not district:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "District office is required to allocate branch account codes",
+            )
+        last_account_code = (
+            db.query(func.max(Office.account_number_code))
+            .filter(
+                Office.office_type == "branch",
+                Office.district_id == district.id,
+            )
+            .scalar()
+        )
+    else:
+        last_account_code = None
+
+    if data.office_type in {"district", "branch"}:
+        next_account_code = int(last_account_code or 0) + 1
+        if next_account_code > 999:
+            scope = "district" if data.office_type == "district" else "district's branch"
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                f"The {scope} account code sequence is full",
+            )
+        account_number_code = f"{next_account_code:03d}"
+
     state_id = None
     district_id = None
     if parent:
@@ -131,6 +184,7 @@ def create_office(db: Session, data: OfficeCreate) -> OfficeOut:
 
     office = Office(
         code=office_code,
+        account_number_code=account_number_code,
         name=data.name,
         office_type=data.office_type,
         parent_id=parent.id if parent else None,
@@ -151,7 +205,7 @@ def create_office(db: Session, data: OfficeCreate) -> OfficeOut:
         db.rollback()
         raise HTTPException(
             status.HTTP_409_CONFLICT,
-            "Generated office code conflicts with an existing office",
+            "Generated office or account number code conflicts with an existing office",
         ) from exc
     db.refresh(office)
     return _to_out(db, office)

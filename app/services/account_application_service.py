@@ -270,6 +270,7 @@ async def _create_application(
     submitter = _submitter_out(db, staff)
     uploaded_keys: list[str] = []
     payment_proof_key = None
+    payment_screenshot_url = None
     if payment_screenshot is not None:
         image_data, content_type, extension = await read_image_upload(payment_screenshot)
         payment_proof_key, _ = await upload_image_data(
@@ -279,6 +280,13 @@ async def _create_application(
             f"account-applications/payments/{code_prefix.lower()}",
         )
         uploaded_keys.append(payment_proof_key)
+        try:
+            payment_screenshot_url = await create_private_download_url(
+                payment_proof_key
+            )
+        except HTTPException:
+            await _cleanup_uploaded_objects(uploaded_keys)
+            raise
 
     application = application_model(
         application_code=f"{code_prefix}-{uuid4().hex.upper()}",
@@ -335,6 +343,7 @@ async def _create_application(
         payment_method=application.payment_method,
         payment_transaction_id=application.payment_transaction_id,
         payment_screenshot_attached=application.payment_proof_key is not None,
+        payment_screenshot_url=payment_screenshot_url,
         nominee_name=application.nominee_name,
         nominee_relationship=application.nominee_relationship,
         nominee_date_of_birth=application.nominee_date_of_birth,

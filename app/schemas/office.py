@@ -35,6 +35,7 @@ class OfficeStatusUpdate(BaseModel):
 class OfficeOut(BaseModel):
     id: int
     code: str
+    account_number_code: str | None
     name: str
     office_type: str
     parent_code: str | None

@@ -14,7 +14,8 @@ from app.schemas.account_application import (
     AccountApplicationCreate,
     AccountApplicationOut,
 )
-from app.services import account_application_service
+from app.schemas.savings_cash_workflow import SavingsCashApplicationOut
+from app.services import account_application_service, savings_cash_workflow_service
 
 router = APIRouter()
 
@@ -62,14 +63,14 @@ def account_application_form(
 
 @router.get(
     "/cashier/savings-account-applications/pending-cash",
-    response_model=list[AccountApplicationOut],
+    response_model=list[SavingsCashApplicationOut],
     tags=["Cashier Account Application APIs"],
 )
 async def cashier_list_pending_savings_account_applications(
     db: Session = Depends(get_db),
     cashier: User = Depends(require_roles("CASHIER")),
 ):
-    return await account_application_service.list_cash_pending_savings_account_applications(
+    return await savings_cash_workflow_service.list_cashier_pending_savings_applications(
         db,
         cashier,
     )

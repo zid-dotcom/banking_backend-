@@ -117,6 +117,38 @@ class RegisteredByOut(BaseModel):
     role: str
 
 
+class WorkflowActorOut(BaseModel):
+    user_id: int
+    name: str
+    username: str
+    staff_code: str
+    role: str
+    role_code: str
+
+
+class MemberRegistrationWorkflowAuditOut(BaseModel):
+    submitted_by: WorkflowActorOut | None = None
+    cash_received_by: WorkflowActorOut | None = None
+    cash_received_at: datetime | None = None
+    cashier_reviewed_by: WorkflowActorOut | None = None
+    cashier_reviewed_at: datetime | None = None
+    cashier_review_note: str | None = None
+    payment_reviewed_by: WorkflowActorOut | None = None
+    payment_reviewed_at: datetime | None = None
+    payment_review_note: str | None = None
+    district_forwarded_by: WorkflowActorOut | None = None
+    district_forwarded_at: datetime | None = None
+    district_verified_by: WorkflowActorOut | None = None
+    district_verified_at: datetime | None = None
+    district_verification_note: str | None = None
+    branch_forwarded_to_manager_by: WorkflowActorOut | None = None
+    branch_forwarded_to_manager_at: datetime | None = None
+    final_decision_by: WorkflowActorOut | None = None
+    final_decision_at: datetime | None = None
+    final_decision_status: Literal["approved", "rejected"] | None = None
+    final_decision_note: str | None = None
+
+
 class MemberApplicationSubmissionOut(BaseModel):
     application_code: str
     branch_office_code: str
@@ -125,6 +157,9 @@ class MemberApplicationSubmissionOut(BaseModel):
     payment_status: str
     application_status: str
     registered_by: RegisteredByOut
+    workflow_audit: MemberRegistrationWorkflowAuditOut = Field(
+        default_factory=MemberRegistrationWorkflowAuditOut
+    )
 
 
 class ReferralCodeOut(BaseModel):
@@ -144,6 +179,9 @@ class PendingPaymentApplicationOut(BaseModel):
     referral_code: str | None
     referral_person_name: str | None
     registered_by: RegisteredByOut | None = None
+    workflow_audit: MemberRegistrationWorkflowAuditOut = Field(
+        default_factory=MemberRegistrationWorkflowAuditOut
+    )
     created_at: datetime
 
 
@@ -163,6 +201,9 @@ class PaymentVerificationOut(BaseModel):
     payment_status: str
     application_status: str
     payment_review_note: str | None
+    workflow_audit: MemberRegistrationWorkflowAuditOut = Field(
+        default_factory=MemberRegistrationWorkflowAuditOut
+    )
 
 
 class PendingCashApplicationOut(BaseModel):
@@ -174,6 +215,9 @@ class PendingCashApplicationOut(BaseModel):
     membership_fee: Decimal
     payment_status: str
     registered_by: RegisteredByOut | None
+    workflow_audit: MemberRegistrationWorkflowAuditOut = Field(
+        default_factory=MemberRegistrationWorkflowAuditOut
+    )
     created_at: datetime
 
 
@@ -215,6 +259,12 @@ class MemberApplicationApprovalOut(BaseModel):
     member_code: str | None
     application_status: str
     rejection_reason: str | None
+    approved_by_name: str | None = None
+    approved_by_role: str | None = None
+    approved_at: datetime | None = None
+    workflow_audit: MemberRegistrationWorkflowAuditOut = Field(
+        default_factory=MemberRegistrationWorkflowAuditOut
+    )
 
 
 class PendingManagerApprovalOut(BaseModel):
@@ -231,6 +281,9 @@ class PendingManagerApprovalOut(BaseModel):
     membership_fee: Decimal
     payment_method: str
     registered_by: RegisteredByOut | None
+    workflow_audit: MemberRegistrationWorkflowAuditOut = Field(
+        default_factory=MemberRegistrationWorkflowAuditOut
+    )
     created_at: datetime
 
 
@@ -266,3 +319,6 @@ class ApprovedMemberOut(BaseModel):
     referral_person_name: str | None = None
     approved_by_name: str | None = None
     approved_by_role: str | None = None
+    workflow_audit: MemberRegistrationWorkflowAuditOut = Field(
+        default_factory=MemberRegistrationWorkflowAuditOut
+    )
