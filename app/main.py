@@ -3,6 +3,7 @@ import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.routers import (
+    account_product_codes,
     account_applications,
     auth,
     cost_centres,
@@ -14,6 +15,7 @@ from app.routers import (
     member_registration_settings,
     offices,
     savings_schemes,
+    savings_cash_workflow,
     dashboard,
     roles,
     staff_schemes,
@@ -23,17 +25,19 @@ tags_metadata = [
     {"name": "Public APIs", "description": "No login needed."},
     {"name": "All Logged-in Users", "description": "Any valid login."},
     {"name": "Super Admin Employee APIs", "description": "Create, list, edit, deactivate, and link employee records. SUPER_ADMIN only."},
-    {"name": "Super Admin Office APIs", "description": "Create and manage offices. SUPER_ADMIN only."},
+    {"name": "Super Admin Office APIs", "description": "Create and manage offices. District and branch account-number codes are assigned automatically and are immutable. SUPER_ADMIN only."},
     {"name": "Super Admin Role APIs", "description": "Create and list roles. SUPER_ADMIN only."},
     {"name": "Finance Cost Centre APIs", "description": "Create and assign branch cost centres. FINANCE_HEAD and SUPER_ADMIN."},
     {"name": "Super Admin Loan Scheme APIs", "description": "Create, list, edit, activate/deactivate, and soft-delete loan schemes. SUPER_ADMIN only."},
     {"name": "Super Admin Investment Scheme APIs", "description": "Configure recurring daily, weekly, and monthly investment schemes. SUPER_ADMIN only."},
     {"name": "Super Admin Deposit Scheme APIs", "description": "Configure one-time fixed-deposit schemes. SUPER_ADMIN only."},
     {"name": "Super Admin Savings Scheme APIs", "description": "Configure flexible-deposit savings schemes. SUPER_ADMIN only."},
+    {"name": "Super Admin Account Number Settings", "description": "Configure immutable product bank codes used in account numbers. SUPER_ADMIN only."},
     {"name": "Staff Scheme APIs", "description": "View savings, loan, fixed-deposit, and investment schemes. Any authenticated user."},
     {"name": "Staff Account Application APIs", "description": "Submit savings and fixed-deposit account applications. Requires an authenticated user assigned to the member's branch."},
-    {"name": "Cashier Account Application APIs", "description": "Pending cash savings and fixed-deposit applications for the cashier's branch."},
-    {"name": "Branch Accountant Account Application APIs", "description": "Pending online savings and fixed-deposit applications for the accountant's branch."},
+    {"name": "Cashier Account Application APIs", "description": "Cash application queues, receipt verification, and branch workflow history."},
+    {"name": "Branch Accountant Account Application APIs", "description": "Cash Savings review, pending online account applications, and branch workflow history."},
+    {"name": "Branch Manager Account Application APIs", "description": "Final decisions and approved cash Savings applications for the manager's branch."},
     {"name": "Super Admin Member Registration Settings", "description": "Configure membership fees and payment QR images. SUPER_ADMIN only."},
     {"name": "Member Registration - Shared Staff APIs"},
     {"name": "Approved Member Directory APIs"},
@@ -67,7 +71,9 @@ app.add_middleware(
 )
 
 app.include_router(auth.router)
+app.include_router(account_product_codes.router)
 app.include_router(account_applications.router)
+app.include_router(savings_cash_workflow.router)
 app.include_router(employees.router)
 app.include_router(offices.router)
 app.include_router(cost_centres.router)

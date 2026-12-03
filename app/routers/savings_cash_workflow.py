@@ -1,0 +1,214 @@
+from datetime import date
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy.orm import Session
+
+from app.core.database import get_db
+from app.core.dependencies import require_roles
+from app.models.user import User
+from app.schemas.savings_cash_workflow import (
+    CashWorkflowHistoryOut,
+    SavingsCashAccountantDecision,
+    SavingsCashApplicationOut,
+    SavingsCashManagerDecision,
+    SavingsCashReviewDecision,
+)
+from app.services import savings_cash_workflow_service
+
+router = APIRouter()
+
+
+@router.patch(
+    "/cashier/savings-account-applications/{application_code}/cash-receipt",
+    response_model=SavingsCashApplicationOut,
+    tags=["Cashier Account Application APIs"],
+)
+async def review_savings_cash_receipt(
+    application_code: str,
+    data: SavingsCashReviewDecision,
+    db: Session = Depends(get_db),
+    cashier: User = Depends(require_roles("CASHIER")),
+):
+    return await savings_cash_workflow_service.review_savings_cash_receipt(
+        db,
+        application_code,
+        data,
+        cashier,
+    )
+
+
+@router.get(
+    "/accountant/savings-account-applications/pending-cash",
+    response_model=list[SavingsCashApplicationOut],
+    tags=["Branch Accountant Account Application APIs"],
+)
+async def list_accountant_pending_savings_cash_applications(
+    db: Session = Depends(get_db),
+    accountant: User = Depends(require_roles("BRANCH_ACCOUNTANT")),
+):
+    return await savings_cash_workflow_service.list_accountant_pending_savings_applications(
+        db,
+        accountant,
+    )
+
+
+@router.patch(
+    "/accountant/savings-account-applications/{application_code}/cash-approval",
+    response_model=SavingsCashApplicationOut,
+    tags=["Branch Accountant Account Application APIs"],
+)
+async def review_savings_cash_as_accountant(
+    application_code: str,
+    data: SavingsCashAccountantDecision,
+    db: Session = Depends(get_db),
+    accountant: User = Depends(require_roles("BRANCH_ACCOUNTANT")),
+):
+    return await savings_cash_workflow_service.review_savings_cash_as_accountant(
+        db,
+        application_code,
+        data,
+        accountant,
+    )
+
+
+@router.get(
+    "/branch-manager/savings-account-applications/pending-approval",
+    response_model=list[SavingsCashApplicationOut],
+    tags=["Branch Manager Account Application APIs"],
+)
+async def list_manager_pending_savings_cash_applications(
+    db: Session = Depends(get_db),
+    manager: User = Depends(require_roles("BRANCH_MANAGER")),
+):
+    return await savings_cash_workflow_service.list_manager_pending_savings_applications(
+        db,
+        manager,
+    )
+
+
+@router.patch(
+    "/branch-manager/savings-account-applications/{application_code}/decision",
+    response_model=SavingsCashApplicationOut,
+    tags=["Branch Manager Account Application APIs"],
+)
+async def decide_savings_cash_application(
+    application_code: str,
+    data: SavingsCashManagerDecision,
+    db: Session = Depends(get_db),
+    manager: User = Depends(require_roles("BRANCH_MANAGER")),
+):
+    return await savings_cash_workflow_service.decide_savings_cash_application(
+        db,
+        application_code,
+        data,
+        manager,
+    )
+
+
+@router.get(
+    "/branch-manager/savings-account-applications/approved",
+    response_model=list[SavingsCashApplicationOut],
+    tags=["Branch Manager Account Application APIs"],
+)
+async def list_manager_approved_savings_cash_applications(
+    db: Session = Depends(get_db),
+    manager: User = Depends(require_roles("BRANCH_MANAGER")),
+):
+    return await savings_cash_workflow_service.list_manager_approved_savings_applications(
+        db,
+        manager,
+    )
+
+
+@router.get(
+    "/cashier/workflow-history",
+    response_model=list[CashWorkflowHistoryOut],
+    description="Filters by application creation date in Asia/Kolkata. Defaults to today; provide both from_date and to_date for a range.",
+    tags=["Cashier Account Application APIs"],
+)
+def list_cashier_workflow_history(
+    limit: Annotated[int, Query(ge=1, le=100)] = 100,
+    offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+    from_date: Annotated[
+        date | None,
+        Query(description="Inclusive start date, YYYY-MM-DD"),
+    ] = None,
+    to_date: Annotated[
+        date | None,
+        Query(description="Inclusive end date, YYYY-MM-DD"),
+    ] = None,
+    db: Session = Depends(get_db),
+    cashier: User = Depends(require_roles("CASHIER")),
+):
+    return savings_cash_workflow_service.list_branch_cash_workflow_history(
+        db,
+        cashier,
+        "CASHIER",
+        limit,
+        offset,
+        from_date,
+        to_date,
+    )
+
+
+@router.get(
+    "/accountant/workflow-history",
+    response_model=list[CashWorkflowHistoryOut],
+    description="Filters by application creation date in Asia/Kolkata. Defaults to today; provide both from_date and to_date for a range.",
+    tags=["Branch Accountant Account Application APIs"],
+)
+def list_accountant_workflow_history(
+    limit: Annotated[int, Query(ge=1, le=100)] = 100,
+    offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+    from_date: Annotated[
+        date | None,
+        Query(description="Inclusive start date, YYYY-MM-DD"),
+    ] = None,
+    to_date: Annotated[
+        date | None,
+        Query(description="Inclusive end date, YYYY-MM-DD"),
+    ] = None,
+    db: Session = Depends(get_db),
+    accountant: User = Depends(require_roles("BRANCH_ACCOUNTANT")),
+):
+    return savings_cash_workflow_service.list_branch_cash_workflow_history(
+        db,
+        accountant,
+        "BRANCH_ACCOUNTANT",
+        limit,
+        offset,
+        from_date,
+        to_date,
+    )
+
+
+@router.get(
+    "/branch-manager/workflow-history",
+    response_model=list[CashWorkflowHistoryOut],
+    description="Filters by application creation date in Asia/Kolkata. Defaults to today; provide both from_date and to_date for a range.",
+    tags=["Branch Manager Account Application APIs"],
+)
+def list_manager_workflow_history(
+    limit: Annotated[int, Query(ge=1, le=100)] = 100,
+    offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+    from_date: Annotated[
+        date | None,
+        Query(description="Inclusive start date, YYYY-MM-DD"),
+    ] = None,
+    to_date: Annotated[
+        date | None,
+        Query(description="Inclusive end date, YYYY-MM-DD"),
+    ] = None,
+    db: Session = Depends(get_db),
+    manager: User = Depends(require_roles("BRANCH_MANAGER")),
+):
+    return savings_cash_workflow_service.list_branch_cash_workflow_history(
+        db,
+        manager,
+        "BRANCH_MANAGER",
+        limit,
+        offset,
+        from_date,
+        to_date,
+    )

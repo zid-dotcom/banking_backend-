@@ -6,6 +6,7 @@ from sqlalchemy import pool
 from alembic import context
 from app.core.config import DATABASE_URL
 from app.core.database import Base
+from app.models.account_product_code import AccountProductCode  # noqa: F401
 from app.models.cost_centre import CostCentre  # noqa: F401
 from app.models.account_application import (  # noqa: F401
     FixedDepositAccountApplication,
@@ -20,6 +21,12 @@ from app.models.member_registration_settings import MemberRegistrationSettings  
 from app.models.office import Office  # noqa: F401
 from app.models.role import Role  # noqa: F401
 from app.models.savings_scheme import SavingsScheme  # noqa: F401
+from app.models.savings_account import (  # noqa: F401
+    AccountNumberCounter,
+    SavingsAccount,
+    SavingsAccountTransaction,
+    SavingsCashApplicationReview,
+)
 from app.models.user import User  # noqa: F401
 
 

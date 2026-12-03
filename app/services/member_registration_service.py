@@ -27,6 +27,7 @@ from app.schemas.member_registration import (
     MemberApplicationApprovalOut,
     MemberApplicationSubmission,
     MemberApplicationSubmissionOut,
+    MemberRegistrationWorkflowAuditOut,
     ReferralCodeOut,
     PendingCashApplicationOut,
     PaymentVerificationDecision,
@@ -34,6 +35,7 @@ from app.schemas.member_registration import (
     PendingManagerApprovalOut,
     PendingPaymentApplicationOut,
     RegisteredByOut,
+    WorkflowActorOut,
 )
 from app.services.cost_centre_service import lock_cost_centre_for_branch
 from app.services.object_storage_service import (
@@ -59,6 +61,85 @@ def _registered_by(db: Session, user: User) -> RegisteredByOut:
         staff_code=employee.employee_code if employee else user.username,
         name=user.full_name,
         role=role.name,
+    )
+
+
+def _workflow_actor_out(
+    db: Session,
+    user_id: int | None,
+) -> WorkflowActorOut | None:
+    if user_id is None:
+        return None
+    user = db.get(User, user_id)
+    if not user:
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "Member application audit references a missing user",
+        )
+    role = db.get(Role, user.role_id)
+    if not role:
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "Member application audit references a user without a role",
+        )
+    employee = db.get(Employee, user.employee_id) if user.employee_id else None
+    return WorkflowActorOut(
+        user_id=user.id,
+        name=user.full_name,
+        username=user.username,
+        staff_code=employee.employee_code if employee else user.username,
+        role=role.name,
+        role_code=role.code,
+    )
+
+
+def _workflow_audit_out(
+    db: Session,
+    application: MemberApplication,
+) -> MemberRegistrationWorkflowAuditOut:
+    return MemberRegistrationWorkflowAuditOut(
+        submitted_by=_workflow_actor_out(db, application.submitted_by),
+        cash_received_by=_workflow_actor_out(
+            db,
+            application.cash_received_by_user_id,
+        ),
+        cash_received_at=application.cash_received_at,
+        cashier_reviewed_by=_workflow_actor_out(
+            db,
+            application.cashier_reviewed_by_user_id,
+        ),
+        cashier_reviewed_at=application.cashier_reviewed_at,
+        cashier_review_note=application.cashier_review_note,
+        payment_reviewed_by=_workflow_actor_out(
+            db,
+            application.payment_reviewed_by,
+        ),
+        payment_reviewed_at=application.payment_reviewed_at,
+        payment_review_note=application.payment_review_note,
+        district_forwarded_by=_workflow_actor_out(
+            db,
+            application.district_forwarded_by_user_id,
+        ),
+        district_forwarded_at=application.district_forwarded_at,
+        district_verified_by=_workflow_actor_out(
+            db,
+            application.district_verified_by_user_id,
+        ),
+        district_verified_at=application.district_verified_at,
+        district_verification_note=application.district_verification_note,
+        branch_forwarded_to_manager_by=_workflow_actor_out(
+            db,
+            application.branch_forwarded_to_manager_by_user_id,
+        ),
+        branch_forwarded_to_manager_at=application.branch_forwarded_to_manager_at,
+        final_decision_by=_workflow_actor_out(db, application.approved_by),
+        final_decision_at=application.approved_at,
+        final_decision_status=(
+            application.application_status
+            if application.application_status in {"approved", "rejected"}
+            else None
+        ),
+        final_decision_note=application.rejection_reason,
     )
 
 
@@ -258,6 +339,7 @@ async def submit_member_application(
         payment_status=application.payment_status,
         application_status=application.application_status,
         registered_by=registered_by,
+        workflow_audit=_workflow_audit_out(db, application),
     )
 
 
@@ -367,6 +449,7 @@ async def list_pending_payment_applications(
                     if application.registered_by_name
                     else None
                 ),
+                workflow_audit=_workflow_audit_out(db, application),
                 created_at=application.created_at,
             )
         )
@@ -441,6 +524,7 @@ def verify_member_application_payment(
         payment_status=application.payment_status,
         application_status=application.application_status,
         payment_review_note=application.payment_review_note,
+        workflow_audit=_workflow_audit_out(db, application),
     )
 
 
@@ -535,6 +619,7 @@ def forward_member_application_to_district(
         payment_status=application.payment_status,
         application_status=application.application_status,
         payment_review_note=None,
+        workflow_audit=_workflow_audit_out(db, application),
     )
 
 
@@ -593,6 +678,7 @@ async def list_district_pending_payment_applications(
                     if application.registered_by_name
                     else None
                 ),
+                workflow_audit=_workflow_audit_out(db, application),
                 created_at=application.created_at,
             )
         )
@@ -665,6 +751,7 @@ def verify_member_application_payment_as_district(
         payment_status=application.payment_status,
         application_status=application.application_status,
         payment_review_note=application.district_verification_note,
+        workflow_audit=_workflow_audit_out(db, application),
     )
 
 
@@ -711,6 +798,7 @@ def forward_district_credited_application_to_manager(
         payment_status=application.payment_status,
         application_status=application.application_status,
         payment_review_note=application.district_verification_note,
+        workflow_audit=_workflow_audit_out(db, application),
     )
 
 
@@ -765,6 +853,7 @@ async def list_branch_manager_pending_applications(
                 membership_fee=application.membership_fee,
                 payment_method=application.payment_method,
                 registered_by=registered_by,
+                workflow_audit=_workflow_audit_out(db, application),
                 created_at=application.created_at,
             )
         )
@@ -874,6 +963,8 @@ async def list_approved_member_applications(
                 role=application.registered_by_role or "",
             )
 
+        workflow_audit = _workflow_audit_out(db, application)
+        final_approver = workflow_audit.final_decision_by
         member = ApprovedMemberOut(
             application_code=application.application_code,
             member_code=application.member_code,
@@ -891,6 +982,9 @@ async def list_approved_member_applications(
             registered_by=registered_by,
             approved_at=application.approved_at,
             created_at=application.created_at,
+            approved_by_name=final_approver.name if final_approver else None,
+            approved_by_role=final_approver.role if final_approver else None,
+            workflow_audit=workflow_audit,
         )
 
         if full_details:
@@ -899,8 +993,6 @@ async def list_approved_member_applications(
                 if application.referred_by_user_id
                 else None
             )
-            approver = db.get(User, application.approved_by) if application.approved_by else None
-            approver_role = db.get(Role, approver.role_id) if approver else None
             member = member.model_copy(
                 update={
                     "date_of_birth": application.date_of_birth,
@@ -924,8 +1016,6 @@ async def list_approved_member_applications(
                     "nominee_phone": application.nominee_phone,
                     "referral_code": application.referral_code,
                     "referral_person_name": referred_by.full_name if referred_by else None,
-                    "approved_by_name": approver.full_name if approver else None,
-                    "approved_by_role": approver_role.name if approver_role else None,
                 }
             )
         result.append(member)
@@ -1053,15 +1143,24 @@ def decide_member_application(
             status.HTTP_500_INTERNAL_SERVER_ERROR,
             "Could not save membership decision",
         ) from exc
+    workflow_audit = _workflow_audit_out(db, application)
+    final_approver = workflow_audit.final_decision_by
     return MemberApplicationApprovalOut(
         application_code=application.application_code,
         member_code=application.member_code,
         application_status=application.application_status,
         rejection_reason=application.rejection_reason,
+        approved_by_name=final_approver.name if final_approver else None,
+        approved_by_role=final_approver.role if final_approver else None,
+        approved_at=application.approved_at,
+        workflow_audit=workflow_audit,
     )
 
 
-def _cash_application_out(application: MemberApplication) -> PendingCashApplicationOut:
+def _cash_application_out(
+    db: Session,
+    application: MemberApplication,
+) -> PendingCashApplicationOut:
     registered_by = None
     if application.registered_by_name:
         registered_by = RegisteredByOut(
@@ -1079,6 +1178,7 @@ def _cash_application_out(application: MemberApplication) -> PendingCashApplicat
         membership_fee=application.membership_fee,
         payment_status=application.payment_status,
         registered_by=registered_by,
+        workflow_audit=_workflow_audit_out(db, application),
         created_at=application.created_at,
     )
 
@@ -1111,7 +1211,7 @@ def list_pending_cashier_applications(
         .order_by(MemberApplication.created_at)
         .all()
     )
-    return [_cash_application_out(application) for application in applications]
+    return [_cash_application_out(db, application) for application in applications]
 
 
 def verify_member_application_cash_receipt(
@@ -1173,6 +1273,7 @@ def verify_member_application_cash_receipt(
         payment_status=application.payment_status,
         application_status=application.application_status,
         payment_review_note=application.cashier_review_note,
+        workflow_audit=_workflow_audit_out(db, application),
     )
 
 
@@ -1191,7 +1292,7 @@ def list_pending_cash_accountant_applications(
         .order_by(MemberApplication.created_at)
         .all()
     )
-    return [_cash_application_out(application) for application in applications]
+    return [_cash_application_out(db, application) for application in applications]
 
 
 def verify_member_application_cash(
@@ -1244,4 +1345,5 @@ def verify_member_application_cash(
         payment_status=application.payment_status,
         application_status=application.application_status,
         payment_review_note=application.payment_review_note,
+        workflow_audit=_workflow_audit_out(db, application),
     )
