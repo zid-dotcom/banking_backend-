@@ -3,6 +3,7 @@ import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.routers import (
+    account_applications,
     auth,
     cost_centres,
     deposit_schemes,
@@ -15,6 +16,7 @@ from app.routers import (
     savings_schemes,
     dashboard,
     roles,
+    staff_schemes,
 )
 
 tags_metadata = [
@@ -28,6 +30,8 @@ tags_metadata = [
     {"name": "Super Admin Investment Scheme APIs", "description": "Configure recurring daily, weekly, and monthly investment schemes. SUPER_ADMIN only."},
     {"name": "Super Admin Deposit Scheme APIs", "description": "Configure one-time fixed-deposit schemes. SUPER_ADMIN only."},
     {"name": "Super Admin Savings Scheme APIs", "description": "Configure flexible-deposit savings schemes. SUPER_ADMIN only."},
+    {"name": "Staff Scheme APIs", "description": "View savings, loan, fixed-deposit, and investment schemes. Any authenticated user."},
+    {"name": "Staff Account Application APIs", "description": "Submit savings and fixed-deposit account applications. Requires an authenticated user assigned to the member's branch."},
     {"name": "Super Admin Member Registration Settings", "description": "Configure membership fees and payment QR images. SUPER_ADMIN only."},
     {"name": "Member Registration - Shared Staff APIs"},
     {"name": "Approved Member Directory APIs"},
@@ -61,6 +65,7 @@ app.add_middleware(
 )
 
 app.include_router(auth.router)
+app.include_router(account_applications.router)
 app.include_router(employees.router)
 app.include_router(offices.router)
 app.include_router(cost_centres.router)
@@ -68,6 +73,7 @@ app.include_router(loan_schemes.router)
 app.include_router(investment_schemes.router)
 app.include_router(deposit_schemes.router)
 app.include_router(savings_schemes.router)
+app.include_router(staff_schemes.router)
 app.include_router(member_registration_settings.router)
 app.include_router(member_registration.router)
 app.include_router(dashboard.router)

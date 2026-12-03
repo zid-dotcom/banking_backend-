@@ -1,20 +1,18 @@
-import base64
 import hashlib
 import hmac
 import logging
-import os
 from datetime import date
 from datetime import datetime
 import secrets
 from uuid import uuid4
 
-from cryptography.fernet import Fernet
 from fastapi import HTTPException, UploadFile, status
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.access import is_office_active
 from app.core.employee_codes import office_member_code_prefix
+from app.core.pii import aadhaar_cipher
 from app.models.employee import Employee
 from app.models.member_application import MemberApplication
 from app.models.member_registration_settings import MemberRegistrationSettings
@@ -46,23 +44,6 @@ from app.services.object_storage_service import (
 )
 
 logger = logging.getLogger(__name__)
-
-
-def _aadhaar_cipher() -> tuple[Fernet, bytes]:
-    key = os.getenv("AADHAAR_ENCRYPTION_KEY")
-    if not key:
-        raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-            "Aadhaar encryption is not configured",
-        )
-    try:
-        encoded_key = key.encode()
-        return Fernet(encoded_key), base64.urlsafe_b64decode(encoded_key)
-    except (ValueError, TypeError) as exc:
-        raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-            "Aadhaar encryption key is invalid",
-        ) from exc
 
 
 def _registered_by(db: Session, user: User) -> RegisteredByOut:
@@ -122,7 +103,7 @@ async def submit_member_application(
             "Payment screenshot is only required for online payments",
         )
 
-    cipher, lookup_key = _aadhaar_cipher()
+    cipher, lookup_key = aadhaar_cipher()
     aadhaar_hash = hmac.new(
         lookup_key,
         b"member-aadhaar:" + data.aadhaar_number.encode(),

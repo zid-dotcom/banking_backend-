@@ -1,0 +1,84 @@
+from datetime import datetime
+
+from sqlalchemy import (
+    CheckConstraint,
+    Column,
+    Date,
+    DateTime,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+)
+
+from app.core.database import Base
+
+
+class SavingsAccountApplication(Base):
+    __tablename__ = "savings_account_applications"
+    __table_args__ = (
+        UniqueConstraint("application_code", name="uq_savings_account_applications_code"),
+        CheckConstraint(
+            "application_status IN ('pending', 'approved', 'rejected')",
+            name="ck_savings_account_applications_status",
+        ),
+        CheckConstraint(
+            "deposit_amount > 0",
+            name="ck_savings_account_applications_deposit_amount",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True)
+    application_code = Column(String(40), nullable=False)
+    member_application_id = Column(
+        Integer,
+        ForeignKey("member_applications.id"),
+        nullable=False,
+    )
+    scheme_id = Column(Integer, ForeignKey("savings_schemes.id"), nullable=False)
+    deposit_amount = Column(Numeric(14, 2), nullable=False)
+    nominee_name = Column(String(150), nullable=False)
+    nominee_relationship = Column(String(60), nullable=False)
+    nominee_date_of_birth = Column(Date, nullable=False)
+    nominee_aadhaar_encrypted = Column(Text, nullable=False)
+    nominee_aadhaar_last4 = Column(String(4), nullable=False)
+    branch_office_id = Column(Integer, ForeignKey("offices.id"), nullable=False)
+    submitted_by = Column(Integer, ForeignKey("users.id"), nullable=False)
+    application_status = Column(String(20), nullable=False, default="pending")
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class FixedDepositAccountApplication(Base):
+    __tablename__ = "fixed_deposit_account_applications"
+    __table_args__ = (
+        UniqueConstraint("application_code", name="uq_fixed_deposit_account_applications_code"),
+        CheckConstraint(
+            "application_status IN ('pending', 'approved', 'rejected')",
+            name="ck_fixed_deposit_account_applications_status",
+        ),
+        CheckConstraint(
+            "deposit_amount > 0",
+            name="ck_fixed_deposit_account_applications_deposit_amount",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True)
+    application_code = Column(String(40), nullable=False)
+    member_application_id = Column(
+        Integer,
+        ForeignKey("member_applications.id"),
+        nullable=False,
+    )
+    scheme_id = Column(Integer, ForeignKey("deposit_schemes.id"), nullable=False)
+    deposit_amount = Column(Numeric(14, 2), nullable=False)
+    nominee_name = Column(String(150), nullable=False)
+    nominee_relationship = Column(String(60), nullable=False)
+    nominee_date_of_birth = Column(Date, nullable=False)
+    nominee_aadhaar_encrypted = Column(Text, nullable=False)
+    nominee_aadhaar_last4 = Column(String(4), nullable=False)
+    branch_office_id = Column(Integer, ForeignKey("offices.id"), nullable=False)
+    submitted_by = Column(Integer, ForeignKey("users.id"), nullable=False)
+    application_status = Column(String(20), nullable=False, default="pending")
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
