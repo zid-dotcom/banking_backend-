@@ -17,6 +17,7 @@ from app.routers import (
     dashboard,
     roles,
     staff_schemes,
+    share_setting,
 )
 
 tags_metadata = [
@@ -45,6 +46,7 @@ tags_metadata = [
     {"name": "HR Head Employee APIs", "description": "Manage employee records and designations. HR_HEAD and SUPER_ADMIN."},
     {"name": "HR Head Office APIs", "description": "List active offices for HR workflows. HR_HEAD and SUPER_ADMIN."},
     {"name": "Central Dashboard APIs", "description": "CEO, GM, and SUPER_ADMIN read-only dashboard."},
+    {"name": "Super Admin Share Settings APIs","description": "Configure one-share amount. SUPER_ADMIN only."},
 ]
 
 app = FastAPI(title="AFX Society ERP", openapi_tags=tags_metadata)
@@ -80,6 +82,7 @@ app.include_router(member_registration_settings.router)
 app.include_router(member_registration.router)
 app.include_router(dashboard.router)
 app.include_router(roles.router)
+app.include_router(share_setting.router)
 
 
 @app.get("/", include_in_schema=False)
