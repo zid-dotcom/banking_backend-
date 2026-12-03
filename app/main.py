@@ -32,6 +32,8 @@ tags_metadata = [
     {"name": "Super Admin Savings Scheme APIs", "description": "Configure flexible-deposit savings schemes. SUPER_ADMIN only."},
     {"name": "Staff Scheme APIs", "description": "View savings, loan, fixed-deposit, and investment schemes. Any authenticated user."},
     {"name": "Staff Account Application APIs", "description": "Submit savings and fixed-deposit account applications. Requires an authenticated user assigned to the member's branch."},
+    {"name": "Cashier Account Application APIs", "description": "Pending cash savings and fixed-deposit applications for the cashier's branch."},
+    {"name": "Branch Accountant Account Application APIs", "description": "Pending online savings and fixed-deposit applications for the accountant's branch."},
     {"name": "Super Admin Member Registration Settings", "description": "Configure membership fees and payment QR images. SUPER_ADMIN only."},
     {"name": "Member Registration - Shared Staff APIs"},
     {"name": "Approved Member Directory APIs"},

@@ -28,6 +28,10 @@ class SavingsAccountApplication(Base):
             "deposit_amount > 0",
             name="ck_savings_account_applications_deposit_amount",
         ),
+        CheckConstraint(
+            "payment_method IS NULL OR payment_method IN ('online', 'cash')",
+            name="ck_savings_account_applications_payment_method",
+        ),
     )
 
     id = Column(Integer, primary_key=True)
@@ -42,8 +46,11 @@ class SavingsAccountApplication(Base):
     nominee_name = Column(String(150), nullable=False)
     nominee_relationship = Column(String(60), nullable=False)
     nominee_date_of_birth = Column(Date, nullable=False)
-    nominee_aadhaar_encrypted = Column(Text, nullable=False)
-    nominee_aadhaar_last4 = Column(String(4), nullable=False)
+    nominee_aadhaar_encrypted = Column(Text, nullable=True)
+    nominee_aadhaar_last4 = Column(String(4), nullable=True)
+    payment_method = Column(String(20), nullable=True)
+    payment_transaction_id = Column(String(120), nullable=True)
+    payment_proof_key = Column(String(300), nullable=True)
     branch_office_id = Column(Integer, ForeignKey("offices.id"), nullable=False)
     submitted_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     application_status = Column(String(20), nullable=False, default="pending")
@@ -62,6 +69,10 @@ class FixedDepositAccountApplication(Base):
             "deposit_amount > 0",
             name="ck_fixed_deposit_account_applications_deposit_amount",
         ),
+        CheckConstraint(
+            "payment_method IS NULL OR payment_method IN ('online', 'cash')",
+            name="ck_fixed_deposit_account_applications_payment_method",
+        ),
     )
 
     id = Column(Integer, primary_key=True)
@@ -76,8 +87,11 @@ class FixedDepositAccountApplication(Base):
     nominee_name = Column(String(150), nullable=False)
     nominee_relationship = Column(String(60), nullable=False)
     nominee_date_of_birth = Column(Date, nullable=False)
-    nominee_aadhaar_encrypted = Column(Text, nullable=False)
-    nominee_aadhaar_last4 = Column(String(4), nullable=False)
+    nominee_aadhaar_encrypted = Column(Text, nullable=True)
+    nominee_aadhaar_last4 = Column(String(4), nullable=True)
+    payment_method = Column(String(20), nullable=True)
+    payment_transaction_id = Column(String(120), nullable=True)
+    payment_proof_key = Column(String(300), nullable=True)
     branch_office_id = Column(Integer, ForeignKey("offices.id"), nullable=False)
     submitted_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     application_status = Column(String(20), nullable=False, default="pending")
