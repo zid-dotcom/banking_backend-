@@ -96,6 +96,10 @@ class Share(Base):
         String(20),
         nullable=False,
     )  # ONLINE / CASH
+    
+    # Online payment details
+    transaction_id = Column(String(100), nullable=True)
+    payment_proof = Column(String(500), nullable=True)
 
     status = Column(
         String(30),
