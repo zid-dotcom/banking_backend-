@@ -40,7 +40,14 @@ tags_metadata = [
     {"name": "Staff Account Application APIs", "description": "Submit savings and fixed-deposit account applications. Requires an authenticated user assigned to the member's branch."},
     {"name": "Cashier Account Application APIs", "description": "Cash receipt queues and branch history across cash/online member registrations and Savings applications."},
     {"name": "Branch Accountant Account Application APIs", "description": "Cash and online Savings reviews, forwarding, and branch history across member registrations and Savings applications."},
-    {"name": "District Accountant Savings Account Application APIs", "description": "Verify online Savings payments forwarded by Branch Accountants in the district."},
+    {
+        "name": "District Accountant Savings Account Application APIs",
+        "description": (
+            "Verify online Savings payments forwarded by Branch Accountants and view "
+            "cash/online member-registration and Savings workflow history for the district, "
+            "optionally filtered by branch."
+        ),
+    },
     {"name": "Branch Manager Account Application APIs", "description": "Final Savings decisions and branch history across cash/online member registrations and Savings applications."},
     {"name": "Super Admin Member Registration Settings", "description": "Configure membership fees and payment QR images. SUPER_ADMIN only."},
     {"name": "Member Registration - Shared Staff APIs"},

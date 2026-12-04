@@ -93,6 +93,8 @@ class SavingsCashApplicationOut(AccountApplicationOut):
 class CashWorkflowHistoryOut(BaseModel):
     application_type: Literal["member_registration", "savings"]
     application_code: str
+    branch_code: str
+    branch_name: str
     member_code: str | None
     member_name: str
     payment_method: str
