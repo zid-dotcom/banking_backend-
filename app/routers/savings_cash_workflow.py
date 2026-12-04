@@ -261,12 +261,12 @@ async def list_manager_approved_online_savings_applications(
 @router.get(
     "/cashier/workflow-history",
     response_model=list[CashWorkflowHistoryOut],
-    description="Filters by application creation date in Asia/Kolkata. Defaults to today; provide both from_date and to_date for a range.",
+    description="Returns cash member and Savings applications on which this Cashier acted. Filters by action date in Asia/Kolkata; defaults to today, accepts both from_date and to_date, or all_dates=true.",
     tags=["Cashier Account Application APIs"],
 )
 def list_cashier_workflow_history(
     limit: Annotated[int, Query(ge=1, le=100)] = 100,
-    offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+    offset: Annotated[int, Query(ge=0)] = 0,
     from_date: Annotated[
         date | None,
         Query(description="Inclusive start date, YYYY-MM-DD"),
@@ -275,6 +275,10 @@ def list_cashier_workflow_history(
         date | None,
         Query(description="Inclusive end date, YYYY-MM-DD"),
     ] = None,
+    all_dates: bool = Query(
+        default=False,
+        description="Set true to include all historical actions; cannot be combined with from_date or to_date.",
+    ),
     db: Session = Depends(get_db),
     cashier: User = Depends(require_roles("CASHIER")),
 ):
@@ -286,18 +290,19 @@ def list_cashier_workflow_history(
         offset,
         from_date,
         to_date,
+        all_dates,
     )
 
 
 @router.get(
     "/accountant/workflow-history",
     response_model=list[CashWorkflowHistoryOut],
-    description="Filters by application creation date in Asia/Kolkata. Defaults to today; provide both from_date and to_date for a range.",
+    description="Returns member and Savings applications on which this Branch Accountant acted. Filters by action date in Asia/Kolkata; defaults to today, accepts both from_date and to_date, or all_dates=true.",
     tags=["Branch Accountant Account Application APIs"],
 )
 def list_accountant_workflow_history(
     limit: Annotated[int, Query(ge=1, le=100)] = 100,
-    offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+    offset: Annotated[int, Query(ge=0)] = 0,
     from_date: Annotated[
         date | None,
         Query(description="Inclusive start date, YYYY-MM-DD"),
@@ -306,6 +311,10 @@ def list_accountant_workflow_history(
         date | None,
         Query(description="Inclusive end date, YYYY-MM-DD"),
     ] = None,
+    all_dates: bool = Query(
+        default=False,
+        description="Set true to include all historical actions; cannot be combined with from_date or to_date.",
+    ),
     db: Session = Depends(get_db),
     accountant: User = Depends(require_roles("BRANCH_ACCOUNTANT")),
 ):
@@ -317,6 +326,7 @@ def list_accountant_workflow_history(
         offset,
         from_date,
         to_date,
+        all_dates,
     )
 
 
@@ -324,17 +334,16 @@ def list_accountant_workflow_history(
     "/district-accountant/workflow-history",
     response_model=list[CashWorkflowHistoryOut],
     description=(
-        "Returns cash and online member-registration and Savings application "
-        "history for branches in the accountant's district, including workflow audit. "
-        "Filters by application creation date in Asia/Kolkata; defaults to today "
-        "and requires both from_date and to_date for a range. Optionally filter "
-        "to one branch using branch_code."
+        "Returns member-registration and Savings applications on which this District "
+        "Accountant acted, including full workflow audit. Filters by action date in "
+        "Asia/Kolkata; defaults to today, accepts both from_date and to_date, or "
+        "all_dates=true. Optionally filter to one branch using branch_code."
     ),
     tags=["District Accountant Savings Account Application APIs"],
 )
 def list_district_accountant_workflow_history(
     limit: Annotated[int, Query(ge=1, le=100)] = 100,
-    offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+    offset: Annotated[int, Query(ge=0)] = 0,
     from_date: Annotated[
         date | None,
         Query(description="Inclusive start date, YYYY-MM-DD"),
@@ -347,6 +356,10 @@ def list_district_accountant_workflow_history(
         str | None,
         Query(max_length=30, description="Optional branch code within your district"),
     ] = None,
+    all_dates: bool = Query(
+        default=False,
+        description="Set true to include all historical actions; cannot be combined with from_date or to_date.",
+    ),
     db: Session = Depends(get_db),
     accountant: User = Depends(require_roles("DISTRICT_ACCOUNTANT")),
 ):
@@ -358,18 +371,19 @@ def list_district_accountant_workflow_history(
         from_date,
         to_date,
         branch_code,
+        all_dates,
     )
 
 
 @router.get(
     "/branch-manager/workflow-history",
     response_model=list[CashWorkflowHistoryOut],
-    description="Filters by application creation date in Asia/Kolkata. Defaults to today; provide both from_date and to_date for a range.",
+    description="Returns member and Savings applications on which this Branch Manager acted. Filters by action date in Asia/Kolkata; defaults to today, accepts both from_date and to_date, or all_dates=true.",
     tags=["Branch Manager Account Application APIs"],
 )
 def list_manager_workflow_history(
     limit: Annotated[int, Query(ge=1, le=100)] = 100,
-    offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+    offset: Annotated[int, Query(ge=0)] = 0,
     from_date: Annotated[
         date | None,
         Query(description="Inclusive start date, YYYY-MM-DD"),
@@ -378,6 +392,10 @@ def list_manager_workflow_history(
         date | None,
         Query(description="Inclusive end date, YYYY-MM-DD"),
     ] = None,
+    all_dates: bool = Query(
+        default=False,
+        description="Set true to include all historical actions; cannot be combined with from_date or to_date.",
+    ),
     db: Session = Depends(get_db),
     manager: User = Depends(require_roles("BRANCH_MANAGER")),
 ):
@@ -389,4 +407,5 @@ def list_manager_workflow_history(
         offset,
         from_date,
         to_date,
+        all_dates,
     )

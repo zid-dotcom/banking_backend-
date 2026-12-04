@@ -38,17 +38,24 @@ tags_metadata = [
     {"name": "Super Admin Account Number Settings", "description": "Configure immutable product bank codes used in account numbers. SUPER_ADMIN only."},
     {"name": "Staff Scheme APIs", "description": "View savings, loan, fixed-deposit, and investment schemes. Any authenticated user."},
     {"name": "Staff Account Application APIs", "description": "Submit savings and fixed-deposit account applications. Requires an authenticated user assigned to the member's branch."},
-    {"name": "Cashier Account Application APIs", "description": "Cash receipt queues and branch history across cash/online member registrations and Savings applications."},
-    {"name": "Branch Accountant Account Application APIs", "description": "Cash and online Savings reviews, forwarding, and branch history across member registrations and Savings applications."},
+    {"name": "Cashier Account Application APIs", "description": "Cash receipt queues and history of cash member-registration and Savings actions performed by the Cashier."},
+    {"name": "Branch Accountant Account Application APIs", "description": "Cash and online Savings reviews, forwarding, and member-registration/Savings actions performed by the Branch Accountant."},
     {
         "name": "District Accountant Savings Account Application APIs",
         "description": (
             "Verify online Savings payments forwarded by Branch Accountants and view "
-            "cash/online member-registration and Savings workflow history for the district, "
+            "member-registration and Savings actions performed by this District Accountant, "
             "optionally filtered by branch."
         ),
     },
-    {"name": "Branch Manager Account Application APIs", "description": "Final Savings decisions and branch history across cash/online member registrations and Savings applications."},
+    {
+        "name": "District Accountant Approved Application APIs",
+        "description": (
+            "View approved member registrations and Savings applications across the "
+            "District Accountant's district, optionally filtered by branch."
+        ),
+    },
+    {"name": "Branch Manager Account Application APIs", "description": "Final Savings decisions and history of member-registration/Savings actions performed by the Branch Manager."},
     {"name": "Super Admin Member Registration Settings", "description": "Configure membership fees and payment QR images. SUPER_ADMIN only."},
     {"name": "Member Registration - Shared Staff APIs"},
     {"name": "Approved Member Directory APIs"},

@@ -142,6 +142,69 @@ def _member_application_outputs(
     return results
 
 
+def _district_branch_id(
+    db: Session,
+    district: Office,
+    branch_code: str | None,
+) -> int | None:
+    if branch_code is None:
+        return None
+    normalized_branch_code = branch_code.strip().upper()
+    if not normalized_branch_code:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "branch_code cannot be blank",
+        )
+    branch = (
+        db.query(Office)
+        .filter(
+            Office.code == normalized_branch_code,
+            Office.office_type == "branch",
+            Office.district_id == district.id,
+        )
+        .first()
+    )
+    if branch is None:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            "Branch not found within your district",
+        )
+    return branch.id
+
+
+def list_district_approved_member_applications(
+    db: Session,
+    district_accountant: User,
+    limit: int = 100,
+    offset: int = 0,
+    branch_code: str | None = None,
+) -> list[StaffMemberApplicationOut]:
+    district = savings_cash_workflow_service._district_for_staff(
+        db,
+        district_accountant,
+    )
+    branch_id = _district_branch_id(db, district, branch_code)
+    query = (
+        db.query(MemberApplication)
+        .join(Office, Office.id == MemberApplication.branch_office_id)
+        .filter(
+            Office.district_id == district.id,
+            Office.office_type == "branch",
+            MemberApplication.application_status == "approved",
+        )
+    )
+    if branch_id is not None:
+        query = query.filter(MemberApplication.branch_office_id == branch_id)
+    applications = (
+        query
+        .order_by(MemberApplication.approved_at.desc(), MemberApplication.id.desc())
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+    return _member_application_outputs(db, applications)
+
+
 async def _my_savings_applications(
     db: Session,
     staff: User,
@@ -179,6 +242,13 @@ async def _my_savings_applications(
         .limit(limit)
         .all()
     )
+    return await _savings_application_outputs(db, applications)
+
+
+async def _savings_application_outputs(
+    db: Session,
+    applications: list[SavingsAccountApplication],
+) -> list[SavingsCashApplicationOut]:
     application_ids = [application.id for application in applications]
     reviews = (
         db.query(SavingsCashApplicationReview)
@@ -202,6 +272,42 @@ async def _my_savings_applications(
         )
         for application in applications
     ]
+
+
+async def list_district_approved_savings_applications(
+    db: Session,
+    district_accountant: User,
+    limit: int = 100,
+    offset: int = 0,
+    branch_code: str | None = None,
+) -> list[SavingsCashApplicationOut]:
+    district = savings_cash_workflow_service._district_for_staff(
+        db,
+        district_accountant,
+    )
+    branch_id = _district_branch_id(db, district, branch_code)
+    query = (
+        db.query(SavingsAccountApplication)
+        .join(Office, Office.id == SavingsAccountApplication.branch_office_id)
+        .filter(
+            Office.district_id == district.id,
+            Office.office_type == "branch",
+            SavingsAccountApplication.application_status == "approved",
+        )
+    )
+    if branch_id is not None:
+        query = query.filter(SavingsAccountApplication.branch_office_id == branch_id)
+    applications = (
+        query
+        .order_by(
+            SavingsAccountApplication.created_at.desc(),
+            SavingsAccountApplication.id.desc(),
+        )
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+    return await _savings_application_outputs(db, applications)
 
 
 async def list_my_pending_savings_applications(

@@ -95,6 +95,7 @@ class CashWorkflowHistoryOut(BaseModel):
     application_code: str
     branch_code: str
     branch_name: str
+    activity_at: datetime
     member_code: str | None
     member_name: str
     payment_method: str

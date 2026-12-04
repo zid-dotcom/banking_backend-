@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.dependencies import get_current_user
+from app.core.dependencies import get_current_user, require_roles
 from app.models.user import User
 from app.schemas.savings_cash_workflow import SavingsCashApplicationOut
 from app.schemas.staff_applications import StaffMemberApplicationOut
@@ -147,4 +147,58 @@ async def list_my_approved_savings_applications(
         from_date,
         to_date,
         all_dates,
+    )
+
+
+@router.get(
+    "/district-accountant/member-registration/applications/approved",
+    response_model=list[StaffMemberApplicationOut],
+    tags=["District Accountant Approved Application APIs"],
+    summary="List approved member registrations in the district",
+)
+def list_district_approved_member_applications(
+    limit: Annotated[int, Query(ge=1, le=100)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    branch_code: Annotated[
+        str | None,
+        Query(max_length=30, description="Optional branch code within your district"),
+    ] = None,
+    db: Session = Depends(get_db),
+    district_accountant: User = Depends(require_roles("DISTRICT_ACCOUNTANT")),
+):
+    return staff_applications_service.list_district_approved_member_applications(
+        db,
+        district_accountant,
+        limit,
+        offset,
+        branch_code,
+    )
+
+
+@router.get(
+    "/district-accountant/savings-account-applications/approved",
+    response_model=list[SavingsCashApplicationOut],
+    tags=["District Accountant Approved Application APIs"],
+    summary="List approved Savings applications in the district",
+    description=(
+        "Includes account number, current balance, opening-deposit amount, "
+        "credit status, and workflow audit."
+    ),
+)
+async def list_district_approved_savings_applications(
+    limit: Annotated[int, Query(ge=1, le=100)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    branch_code: Annotated[
+        str | None,
+        Query(max_length=30, description="Optional branch code within your district"),
+    ] = None,
+    db: Session = Depends(get_db),
+    district_accountant: User = Depends(require_roles("DISTRICT_ACCOUNTANT")),
+):
+    return await staff_applications_service.list_district_approved_savings_applications(
+        db,
+        district_accountant,
+        limit,
+        offset,
+        branch_code,
     )
