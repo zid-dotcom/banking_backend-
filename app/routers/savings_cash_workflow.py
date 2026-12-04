@@ -321,6 +321,47 @@ def list_accountant_workflow_history(
 
 
 @router.get(
+    "/district-accountant/workflow-history",
+    response_model=list[CashWorkflowHistoryOut],
+    description=(
+        "Returns cash and online member-registration and Savings application "
+        "history for branches in the accountant's district, including workflow audit. "
+        "Filters by application creation date in Asia/Kolkata; defaults to today "
+        "and requires both from_date and to_date for a range. Optionally filter "
+        "to one branch using branch_code."
+    ),
+    tags=["District Accountant Savings Account Application APIs"],
+)
+def list_district_accountant_workflow_history(
+    limit: Annotated[int, Query(ge=1, le=100)] = 100,
+    offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+    from_date: Annotated[
+        date | None,
+        Query(description="Inclusive start date, YYYY-MM-DD"),
+    ] = None,
+    to_date: Annotated[
+        date | None,
+        Query(description="Inclusive end date, YYYY-MM-DD"),
+    ] = None,
+    branch_code: Annotated[
+        str | None,
+        Query(max_length=30, description="Optional branch code within your district"),
+    ] = None,
+    db: Session = Depends(get_db),
+    accountant: User = Depends(require_roles("DISTRICT_ACCOUNTANT")),
+):
+    return savings_cash_workflow_service.list_district_cash_workflow_history(
+        db,
+        accountant,
+        limit,
+        offset,
+        from_date,
+        to_date,
+        branch_code,
+    )
+
+
+@router.get(
     "/branch-manager/workflow-history",
     response_model=list[CashWorkflowHistoryOut],
     description="Filters by application creation date in Asia/Kolkata. Defaults to today; provide both from_date and to_date for a range.",

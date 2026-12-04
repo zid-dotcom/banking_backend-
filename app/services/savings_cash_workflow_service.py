@@ -1426,9 +1426,17 @@ def _member_history_out(
     actor_cache: dict[int, SavingsCashActorOut],
 ) -> CashWorkflowHistoryOut:
     submitted_by = _actor_out(db, application.submitted_by, actor_cache)
+    branch = db.get(Office, application.branch_office_id)
+    if not branch:
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "Member history references a missing branch",
+        )
     return CashWorkflowHistoryOut(
         application_type="member_registration",
         application_code=application.application_code,
+        branch_code=branch.code,
+        branch_name=branch.name,
         member_code=application.member_code,
         member_name=application.full_name,
         payment_method=application.payment_method,
@@ -1478,50 +1486,13 @@ def history_date_bounds(
     return start.replace(tzinfo=None), end.replace(tzinfo=None)
 
 
-def list_branch_cash_workflow_history(
+def _workflow_history_records(
     db: Session,
-    user: User,
-    role_code: str,
+    member_applications: list[MemberApplication],
+    savings_applications: list[SavingsAccountApplication],
     limit: int = 100,
     offset: int = 0,
-    from_date: date | None = None,
-    to_date: date | None = None,
 ) -> list[CashWorkflowHistoryOut]:
-    branch = _branch_for_staff(db, user, role_code)
-    start_at, end_at = history_date_bounds(from_date, to_date)
-    count = limit + offset
-    member_query = (
-        db.query(MemberApplication)
-        .filter(
-            MemberApplication.branch_office_id == branch.id,
-            MemberApplication.created_at >= start_at,
-            MemberApplication.created_at < end_at,
-        )
-    )
-    savings_query = (
-        db.query(SavingsAccountApplication)
-        .filter(
-            SavingsAccountApplication.branch_office_id == branch.id,
-            SavingsAccountApplication.created_at >= start_at,
-            SavingsAccountApplication.created_at < end_at,
-        )
-    )
-    if role_code == "CASHIER":
-        member_query = member_query.filter(MemberApplication.payment_method == "cash")
-        savings_query = savings_query.filter(
-            SavingsAccountApplication.payment_method == "cash"
-        )
-    member_applications = (
-        member_query.order_by(MemberApplication.created_at.desc())
-        .limit(count)
-        .all()
-    )
-    savings_applications = (
-        savings_query.order_by(SavingsAccountApplication.created_at.desc())
-        .limit(count)
-        .all()
-    )
-
     actor_cache: dict[int, SavingsCashActorOut] = {}
     history = [
         _member_history_out(db, application, actor_cache)
@@ -1542,6 +1513,7 @@ def list_branch_cash_workflow_history(
 
     for application in savings_applications:
         member = db.get(MemberApplication, application.member_application_id)
+        branch = db.get(Office, application.branch_office_id)
         account = (
             db.query(SavingsAccount)
             .filter(SavingsAccount.application_id == application.id)
@@ -1557,6 +1529,11 @@ def list_branch_cash_workflow_history(
                 status.HTTP_500_INTERNAL_SERVER_ERROR,
                 "Savings history references a missing member application",
             )
+        if not branch:
+            raise HTTPException(
+                status.HTTP_500_INTERNAL_SERVER_ERROR,
+                "Savings history references a missing branch",
+            )
         if account and not transaction:
             raise HTTPException(
                 status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -1566,6 +1543,8 @@ def list_branch_cash_workflow_history(
             CashWorkflowHistoryOut(
                 application_type="savings",
                 application_code=application.application_code,
+                branch_code=branch.code,
+                branch_name=branch.name,
                 member_code=member.member_code,
                 member_name=member.full_name,
                 payment_method=application.payment_method or "cash",
@@ -1599,3 +1578,109 @@ def list_branch_cash_workflow_history(
 
     history.sort(key=lambda item: item.created_at, reverse=True)
     return history[offset : offset + limit]
+
+
+def list_branch_cash_workflow_history(
+    db: Session,
+    user: User,
+    role_code: str,
+    limit: int = 100,
+    offset: int = 0,
+    from_date: date | None = None,
+    to_date: date | None = None,
+) -> list[CashWorkflowHistoryOut]:
+    branch = _branch_for_staff(db, user, role_code)
+    start_at, end_at = history_date_bounds(from_date, to_date)
+    count = limit + offset
+    member_query = db.query(MemberApplication).filter(
+        MemberApplication.branch_office_id == branch.id,
+        MemberApplication.created_at >= start_at,
+        MemberApplication.created_at < end_at,
+    )
+    savings_query = db.query(SavingsAccountApplication).filter(
+        SavingsAccountApplication.branch_office_id == branch.id,
+        SavingsAccountApplication.created_at >= start_at,
+        SavingsAccountApplication.created_at < end_at,
+    )
+    if role_code == "CASHIER":
+        member_query = member_query.filter(MemberApplication.payment_method == "cash")
+        savings_query = savings_query.filter(
+            SavingsAccountApplication.payment_method == "cash"
+        )
+    member_applications = (
+        member_query.order_by(MemberApplication.created_at.desc())
+        .limit(count)
+        .all()
+    )
+    savings_applications = (
+        savings_query.order_by(SavingsAccountApplication.created_at.desc())
+        .limit(count)
+        .all()
+    )
+    return _workflow_history_records(
+        db,
+        member_applications,
+        savings_applications,
+        limit,
+        offset,
+    )
+
+
+def list_district_cash_workflow_history(
+    db: Session,
+    district_accountant: User,
+    limit: int = 100,
+    offset: int = 0,
+    from_date: date | None = None,
+    to_date: date | None = None,
+    branch_code: str | None = None,
+) -> list[CashWorkflowHistoryOut]:
+    district = _district_for_staff(db, district_accountant)
+    start_at, end_at = history_date_bounds(from_date, to_date)
+    count = limit + offset
+    member_query = (
+        db.query(MemberApplication)
+        .join(Office, Office.id == MemberApplication.branch_office_id)
+        .filter(
+            Office.district_id == district.id,
+            Office.office_type == "branch",
+            MemberApplication.created_at >= start_at,
+            MemberApplication.created_at < end_at,
+        )
+    )
+    savings_query = (
+        db.query(SavingsAccountApplication)
+        .join(Office, Office.id == SavingsAccountApplication.branch_office_id)
+        .filter(
+            Office.district_id == district.id,
+            Office.office_type == "branch",
+            SavingsAccountApplication.created_at >= start_at,
+            SavingsAccountApplication.created_at < end_at,
+        )
+    )
+    if branch_code is not None:
+        normalized_branch_code = branch_code.strip().upper()
+        if not normalized_branch_code:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "branch_code cannot be blank",
+            )
+        member_query = member_query.filter(Office.code == normalized_branch_code)
+        savings_query = savings_query.filter(Office.code == normalized_branch_code)
+    member_applications = (
+        member_query.order_by(MemberApplication.created_at.desc())
+        .limit(count)
+        .all()
+    )
+    savings_applications = (
+        savings_query.order_by(SavingsAccountApplication.created_at.desc())
+        .limit(count)
+        .all()
+    )
+    return _workflow_history_records(
+        db,
+        member_applications,
+        savings_applications,
+        limit,
+        offset,
+    )
