@@ -40,6 +40,17 @@ class SavingsCashManagerDecision(BaseModel):
         return self
 
 
+class SavingsOnlinePaymentDecision(BaseModel):
+    status: Literal["credited", "not_credited"]
+    note: str | None = Field(default=None, max_length=1000)
+
+    @model_validator(mode="after")
+    def require_note_when_not_credited(self) -> Self:
+        if self.status == "not_credited" and not (self.note and self.note.strip()):
+            raise ValueError("A note is required when the payment is not credited")
+        return self
+
+
 class SavingsCashActorOut(BaseModel):
     user_id: int
     name: str
@@ -62,12 +73,21 @@ class SavingsCashApplicationOut(AccountApplicationOut):
     workflow_stage: Literal[
         "cashier_pending",
         "accountant_pending",
+        "online_accountant_pending",
+        "online_accountant_forward_manager",
+        "district_accountant_pending",
+        "online_accountant_after_district",
+        "online_manager_pending",
         "manager_pending",
         "approved",
         "rejected",
     ]
     workflow_audit: list[SavingsCashReviewOut] = Field(default_factory=list)
+    payment_status: str
+    account_credit_status: Literal["credited", "not_credited"]
     account_number: str | None = None
+    account_balance: Decimal | None = None
+    credited_amount: Decimal | None = None
 
 
 class CashWorkflowHistoryOut(BaseModel):
@@ -84,4 +104,7 @@ class CashWorkflowHistoryOut(BaseModel):
     submitted_by: SavingsCashActorOut | None
     workflow_audit: list[SavingsCashReviewOut] = Field(default_factory=list)
     account_number: str | None = None
+    account_balance: Decimal | None = None
+    credited_amount: Decimal | None = None
+    account_credit_status: Literal["credited", "not_credited"] | None = None
     created_at: datetime

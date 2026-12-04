@@ -13,10 +13,98 @@ from app.schemas.savings_cash_workflow import (
     SavingsCashApplicationOut,
     SavingsCashManagerDecision,
     SavingsCashReviewDecision,
+    SavingsOnlinePaymentDecision,
 )
 from app.services import savings_cash_workflow_service
 
 router = APIRouter()
+
+
+@router.patch(
+    "/accountant/savings-account-applications/{application_code}/online-payment",
+    response_model=SavingsCashApplicationOut,
+    tags=["Branch Accountant Account Application APIs"],
+)
+async def review_savings_online_payment_as_accountant(
+    application_code: str,
+    data: SavingsOnlinePaymentDecision,
+    db: Session = Depends(get_db),
+    accountant: User = Depends(require_roles("BRANCH_ACCOUNTANT")),
+):
+    return await savings_cash_workflow_service.review_savings_online_payment_as_accountant(
+        db,
+        application_code,
+        data,
+        accountant,
+    )
+
+
+@router.patch(
+    "/accountant/savings-account-applications/{application_code}/forward-to-district",
+    response_model=SavingsCashApplicationOut,
+    tags=["Branch Accountant Account Application APIs"],
+)
+async def forward_savings_online_payment_to_district(
+    application_code: str,
+    db: Session = Depends(get_db),
+    accountant: User = Depends(require_roles("BRANCH_ACCOUNTANT")),
+):
+    return await savings_cash_workflow_service.forward_savings_online_payment_to_district(
+        db,
+        application_code,
+        accountant,
+    )
+
+
+@router.get(
+    "/district-accountant/savings-account-applications/pending-online",
+    response_model=list[SavingsCashApplicationOut],
+    tags=["District Accountant Savings Account Application APIs"],
+)
+async def list_district_pending_online_savings_applications(
+    db: Session = Depends(get_db),
+    district_accountant: User = Depends(require_roles("DISTRICT_ACCOUNTANT")),
+):
+    return await savings_cash_workflow_service.list_district_pending_online_savings_applications(
+        db,
+        district_accountant,
+    )
+
+
+@router.patch(
+    "/district-accountant/savings-account-applications/{application_code}/online-payment",
+    response_model=SavingsCashApplicationOut,
+    tags=["District Accountant Savings Account Application APIs"],
+)
+async def review_savings_online_payment_as_district_accountant(
+    application_code: str,
+    data: SavingsOnlinePaymentDecision,
+    db: Session = Depends(get_db),
+    district_accountant: User = Depends(require_roles("DISTRICT_ACCOUNTANT")),
+):
+    return await savings_cash_workflow_service.review_savings_online_payment_as_district_accountant(
+        db,
+        application_code,
+        data,
+        district_accountant,
+    )
+
+
+@router.patch(
+    "/accountant/savings-account-applications/{application_code}/forward-to-manager",
+    response_model=SavingsCashApplicationOut,
+    tags=["Branch Accountant Account Application APIs"],
+)
+async def forward_savings_online_payment_to_manager(
+    application_code: str,
+    db: Session = Depends(get_db),
+    accountant: User = Depends(require_roles("BRANCH_ACCOUNTANT")),
+):
+    return await savings_cash_workflow_service.forward_savings_online_payment_to_manager(
+        db,
+        application_code,
+        accountant,
+    )
 
 
 @router.patch(
@@ -87,12 +175,46 @@ async def list_manager_pending_savings_cash_applications(
     )
 
 
+@router.get(
+    "/branch-manager/savings-account-applications/pending-online-approval",
+    response_model=list[SavingsCashApplicationOut],
+    tags=["Branch Manager Account Application APIs"],
+)
+async def list_manager_pending_online_savings_applications(
+    db: Session = Depends(get_db),
+    manager: User = Depends(require_roles("BRANCH_MANAGER")),
+):
+    return await savings_cash_workflow_service.list_manager_pending_online_savings_applications(
+        db,
+        manager,
+    )
+
+
 @router.patch(
     "/branch-manager/savings-account-applications/{application_code}/decision",
     response_model=SavingsCashApplicationOut,
     tags=["Branch Manager Account Application APIs"],
 )
 async def decide_savings_cash_application(
+    application_code: str,
+    data: SavingsCashManagerDecision,
+    db: Session = Depends(get_db),
+    manager: User = Depends(require_roles("BRANCH_MANAGER")),
+):
+    return await savings_cash_workflow_service.decide_savings_cash_application(
+        db,
+        application_code,
+        data,
+        manager,
+    )
+
+
+@router.patch(
+    "/branch-manager/savings-account-applications/{application_code}/online-decision",
+    response_model=SavingsCashApplicationOut,
+    tags=["Branch Manager Account Application APIs"],
+)
+async def decide_savings_online_application(
     application_code: str,
     data: SavingsCashManagerDecision,
     db: Session = Depends(get_db),
@@ -116,6 +238,21 @@ async def list_manager_approved_savings_cash_applications(
     manager: User = Depends(require_roles("BRANCH_MANAGER")),
 ):
     return await savings_cash_workflow_service.list_manager_approved_savings_applications(
+        db,
+        manager,
+    )
+
+
+@router.get(
+    "/branch-manager/savings-account-applications/approved-online",
+    response_model=list[SavingsCashApplicationOut],
+    tags=["Branch Manager Account Application APIs"],
+)
+async def list_manager_approved_online_savings_applications(
+    db: Session = Depends(get_db),
+    manager: User = Depends(require_roles("BRANCH_MANAGER")),
+):
+    return await savings_cash_workflow_service.list_manager_approved_online_savings_applications(
         db,
         manager,
     )

@@ -25,12 +25,15 @@ class SavingsCashApplicationReview(Base):
             "id",
         ),
         CheckConstraint(
-            "stage IN ('cashier', 'accountant', 'manager')",
+            "stage IN ('cashier', 'accountant', 'manager', "
+            "'online_accountant', 'district_forward', 'district_accountant', "
+            "'branch_manager_forward')",
             name="ck_savings_cash_reviews_stage",
         ),
         CheckConstraint(
             "decision IN ('received', 'not_received', 'approved', "
-            "'not_approved', 'rejected')",
+            "'not_approved', 'rejected', 'credited', 'not_credited', "
+            "'forwarded_to_district', 'forwarded_to_manager')",
             name="ck_savings_cash_reviews_decision",
         ),
     )
@@ -41,8 +44,8 @@ class SavingsCashApplicationReview(Base):
         ForeignKey("savings_account_applications.id"),
         nullable=False,
     )
-    stage = Column(String(20), nullable=False)
-    decision = Column(String(20), nullable=False)
+    stage = Column(String(30), nullable=False)
+    decision = Column(String(30), nullable=False)
     reviewed_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     reviewed_at = Column(DateTime, nullable=False, default=datetime.utcnow)
     note = Column(Text, nullable=True)
@@ -106,7 +109,8 @@ class SavingsAccountTransaction(Base):
     transaction_type = Column(String(30), nullable=False)
     amount = Column(Numeric(14, 2), nullable=False)
     balance_after = Column(Numeric(14, 2), nullable=False)
-    cash_received_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    cash_received_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    funds_verified_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     recorded_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
 

@@ -1,0 +1,26 @@
+from datetime import datetime
+from decimal import Decimal
+
+from pydantic import BaseModel
+
+from app.schemas.member_registration import (
+    MemberRegistrationWorkflowAuditOut,
+    WorkflowActorOut,
+)
+
+
+class StaffMemberApplicationOut(BaseModel):
+    application_code: str
+    member_code: str | None
+    full_name: str
+    phone: str
+    branch_code: str
+    branch_name: str
+    payment_method: str
+    payment_status: str
+    membership_fee: Decimal
+    application_status: str
+    submitted_by: WorkflowActorOut
+    workflow_audit: MemberRegistrationWorkflowAuditOut
+    created_at: datetime
+    approved_at: datetime | None

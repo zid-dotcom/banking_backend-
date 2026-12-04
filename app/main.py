@@ -21,6 +21,7 @@ from app.routers import (
     staff_schemes,
     share_setting,
     shares, 
+    staff_applications,
 )
 
 tags_metadata = [
@@ -37,13 +38,23 @@ tags_metadata = [
     {"name": "Super Admin Account Number Settings", "description": "Configure immutable product bank codes used in account numbers. SUPER_ADMIN only."},
     {"name": "Staff Scheme APIs", "description": "View savings, loan, fixed-deposit, and investment schemes. Any authenticated user."},
     {"name": "Staff Account Application APIs", "description": "Submit savings and fixed-deposit account applications. Requires an authenticated user assigned to the member's branch."},
-    {"name": "Cashier Account Application APIs", "description": "Cash application queues, receipt verification, and branch workflow history."},
-    {"name": "Branch Accountant Account Application APIs", "description": "Cash Savings review, pending online account applications, and branch workflow history."},
-    {"name": "Branch Manager Account Application APIs", "description": "Final decisions and approved cash Savings applications for the manager's branch."},
+    {"name": "Cashier Account Application APIs", "description": "Cash receipt queues and branch history across cash/online member registrations and Savings applications."},
+    {"name": "Branch Accountant Account Application APIs", "description": "Cash and online Savings reviews, forwarding, and branch history across member registrations and Savings applications."},
+    {"name": "District Accountant Savings Account Application APIs", "description": "Verify online Savings payments forwarded by Branch Accountants in the district."},
+    {"name": "Branch Manager Account Application APIs", "description": "Final Savings decisions and branch history across cash/online member registrations and Savings applications."},
     {"name": "Super Admin Member Registration Settings", "description": "Configure membership fees and payment QR images. SUPER_ADMIN only."},
     {"name": "Member Registration - Shared Staff APIs"},
     {"name": "Approved Member Directory APIs"},
     {"name": "Staff - Referral APIs"},
+    {
+        "name": "Staff - My Applications APIs",
+        "description": (
+            "View your own pending and approved member-registration and Savings applications. "
+            "Date filters use Asia/Kolkata: omit both dates to see today's applications, "
+            "provide both from_date and to_date for an inclusive range, or set all_dates=true "
+            "for all historical records. Results are paginated."
+        ),
+    },
     {"name": "Branch Accountant - Payment Review APIs"},
     {"name": "District Accountant - Online Payment APIs"},
     {"name": "Cashier - Cash Receipt APIs"},
@@ -92,6 +103,7 @@ app.include_router(dashboard.router)
 app.include_router(roles.router)
 app.include_router(share_setting.router)
 app.include_router(shares.router)
+app.include_router(staff_applications.router)
 
 
 @app.get("/", include_in_schema=False)

@@ -93,14 +93,14 @@ async def cashier_list_pending_fixed_deposit_account_applications(
 
 @router.get(
     "/accountant/savings-account-applications/pending-online",
-    response_model=list[AccountApplicationOut],
+    response_model=list[SavingsCashApplicationOut],
     tags=["Branch Accountant Account Application APIs"],
 )
 async def accountant_list_pending_online_savings_account_applications(
     db: Session = Depends(get_db),
     accountant: User = Depends(require_roles("BRANCH_ACCOUNTANT")),
 ):
-    return await account_application_service.list_online_pending_savings_account_applications(
+    return await savings_cash_workflow_service.list_accountant_pending_online_savings_applications(
         db,
         accountant,
     )
@@ -123,14 +123,14 @@ async def accountant_list_pending_online_fixed_deposit_account_applications(
 
 @router.get(
     "/staff/savings-account-applications/pending",
-    response_model=list[AccountApplicationOut],
+    response_model=list[SavingsCashApplicationOut],
     tags=["Staff Account Application APIs"],
 )
 async def list_pending_savings_account_applications(
     db: Session = Depends(get_db),
     staff: User = Depends(get_current_user),
 ):
-    return await account_application_service.list_pending_savings_account_applications(
+    return await savings_cash_workflow_service.list_branch_pending_savings_applications(
         db,
         staff,
     )
