@@ -1,8 +1,8 @@
 import hashlib
 import hmac
 import logging
-from datetime import date
-from datetime import datetime
+from datetime import date, datetime
+from decimal import Decimal
 import secrets
 from uuid import uuid4
 
@@ -23,6 +23,7 @@ from app.schemas.member_registration import (
     ApprovedMemberOut,
     CashAccountantDecision,
     CashierReceiptDecision,
+    InitialRegistrationSharesOut,
     MemberApplicationApprovalDecision,
     MemberApplicationApprovalOut,
     MemberApplicationSubmission,
@@ -43,6 +44,12 @@ from app.services.object_storage_service import (
     delete_private_objects,
     read_image_upload,
     upload_image_data,
+)
+from app.services.registration_share_service import (
+    create_initial_registration_share,
+    get_active_share_setting,
+    get_initial_registration_share,
+    registration_share_details,
 )
 
 logger = logging.getLogger(__name__)
@@ -143,6 +150,17 @@ def _workflow_audit_out(
     )
 
 
+def _registration_share_response_fields(
+    db: Session,
+    application: MemberApplication,
+) -> dict[str, InitialRegistrationSharesOut | Decimal | None]:
+    registration_shares, total_due = registration_share_details(db, application)
+    return {
+        "registration_shares": registration_shares,
+        "total_due": total_due,
+    }
+
+
 async def _cleanup_uploaded_objects(object_keys: list[str]) -> None:
     try:
         await delete_private_objects(object_keys)
@@ -171,6 +189,7 @@ async def submit_member_application(
             status.HTTP_409_CONFLICT,
             "Member registration fee and payment QR have not been configured",
         )
+    share_setting = get_active_share_setting(db)
 
     if data.payment_method == "online":
         if not data.payment_transaction_id or payment_screenshot is None:
@@ -310,6 +329,13 @@ async def submit_member_application(
     )
     db.add(application)
     try:
+        db.flush()
+        create_initial_registration_share(
+            db,
+            application,
+            submitted_by.id,
+            share_setting.share_amount,
+        )
         db.commit()
     except HTTPException:
         db.rollback()
@@ -320,7 +346,8 @@ async def submit_member_application(
         await _cleanup_uploaded_objects(uploaded_keys)
         raise HTTPException(
             status.HTTP_409_CONFLICT,
-            "A duplicate Aadhaar number or payment transaction ID was submitted",
+            "A duplicate member application, initial share allocation, Aadhaar "
+            "number, or payment transaction ID was submitted",
         ) from exc
     except SQLAlchemyError as exc:
         db.rollback()
@@ -331,10 +358,18 @@ async def submit_member_application(
             "Could not save member application",
         ) from exc
 
+    registration_shares, total_due = registration_share_details(db, application)
+    if registration_shares is None:
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "Initial registration shares were not saved",
+        )
     return MemberApplicationSubmissionOut(
         application_code=application.application_code,
         branch_office_code=branch.code,
         membership_fee=application.membership_fee,
+        registration_shares=registration_shares,
+        total_due=total_due,
         payment_method=application.payment_method,
         payment_status=application.payment_status,
         application_status=application.application_status,
@@ -408,10 +443,12 @@ async def list_pending_payment_applications(
                 (
                     "pending_verification",
                     "not_credited",
+                    "credited",
                     "district_credited",
                     "district_not_credited",
                 )
             ),
+            MemberApplication.branch_forwarded_to_manager_at.is_(None),
         )
         .order_by(MemberApplication.created_at)
         .all()
@@ -430,6 +467,7 @@ async def list_pending_payment_applications(
                 phone=application.phone,
                 payment_transaction_id=application.payment_transaction_id or "",
                 membership_fee=application.membership_fee,
+                **_registration_share_response_fields(db, application),
                 payment_screenshot_url=(
                     await create_private_download_url(application.payment_proof_key)
                     if application.payment_proof_key
@@ -493,6 +531,7 @@ def verify_member_application_payment(
             status.HTTP_409_CONFLICT,
             "Application is not awaiting Branch Accountant verification",
         )
+    now = datetime.utcnow()
     if decision.status == "credited":
         try:
             lock_cost_centre_for_branch(db, branch.id)
@@ -500,15 +539,23 @@ def verify_member_application_payment(
             db.rollback()
             raise
         application.payment_status = "credited"
-        application.application_status = "approval_pending"
-        application.branch_forwarded_to_manager_by_user_id = reviewer.id
-        application.branch_forwarded_to_manager_at = datetime.utcnow()
     else:
         application.payment_status = "not_credited"
         application.application_status = "payment_pending"
     application.payment_reviewed_by = reviewer.id
-    application.payment_reviewed_at = datetime.utcnow()
+    application.payment_reviewed_at = now
     application.payment_review_note = decision.note.strip() if decision.note else None
+    registration_share = get_initial_registration_share(
+        db,
+        application,
+        for_update=True,
+    )
+    if registration_share is not None:
+        registration_share.branch_accountant_id = reviewer.id
+        registration_share.branch_accountant_verified_at = now
+        if decision.status == "credited":
+            registration_share.branch_verified_by = reviewer.id
+            registration_share.branch_verified_at = now
     try:
         db.commit()
     except SQLAlchemyError as exc:
@@ -524,6 +571,7 @@ def verify_member_application_payment(
         payment_status=application.payment_status,
         application_status=application.application_status,
         payment_review_note=application.payment_review_note,
+        **_registration_share_response_fields(db, application),
         workflow_audit=_workflow_audit_out(db, application),
     )
 
@@ -604,7 +652,16 @@ def forward_member_application_to_district(
 
     application.payment_status = "awaiting_district_verification"
     application.district_forwarded_by_user_id = accountant.id
-    application.district_forwarded_at = datetime.utcnow()
+    now = datetime.utcnow()
+    application.district_forwarded_at = now
+    registration_share = get_initial_registration_share(
+        db,
+        application,
+        for_update=True,
+    )
+    if registration_share is not None:
+        registration_share.branch_accountant_forwarded_by = accountant.id
+        registration_share.branch_accountant_forwarded_at = now
     try:
         db.commit()
     except SQLAlchemyError as exc:
@@ -619,6 +676,7 @@ def forward_member_application_to_district(
         payment_status=application.payment_status,
         application_status=application.application_status,
         payment_review_note=None,
+        **_registration_share_response_fields(db, application),
         workflow_audit=_workflow_audit_out(db, application),
     )
 
@@ -659,6 +717,7 @@ async def list_district_pending_payment_applications(
                 phone=application.phone,
                 payment_transaction_id=application.payment_transaction_id or "",
                 membership_fee=application.membership_fee,
+                **_registration_share_response_fields(db, application),
                 payment_screenshot_url=(
                     await create_private_download_url(application.payment_proof_key)
                     if application.payment_proof_key
@@ -725,6 +784,7 @@ def verify_member_application_payment_as_district(
         )
 
     branch = db.get(Office, application.branch_office_id)
+    now = datetime.utcnow()
     if decision.status == "credited":
         try:
             lock_cost_centre_for_branch(db, branch.id)
@@ -735,8 +795,18 @@ def verify_member_application_payment_as_district(
     else:
         application.payment_status = "district_not_credited"
     application.district_verified_by_user_id = district_accountant.id
-    application.district_verified_at = datetime.utcnow()
+    application.district_verified_at = now
     application.district_verification_note = decision.note.strip() if decision.note else None
+    registration_share = get_initial_registration_share(
+        db,
+        application,
+        for_update=True,
+    )
+    if registration_share is not None:
+        registration_share.district_accountant_id = district_accountant.id
+        registration_share.district_accountant_verified_at = now
+        if decision.status == "credited":
+            registration_share.district_credited_at = now
     try:
         db.commit()
     except SQLAlchemyError as exc:
@@ -751,6 +821,7 @@ def verify_member_application_payment_as_district(
         payment_status=application.payment_status,
         application_status=application.application_status,
         payment_review_note=application.district_verification_note,
+        **_registration_share_response_fields(db, application),
         workflow_audit=_workflow_audit_out(db, application),
     )
 
@@ -774,16 +845,28 @@ def forward_district_credited_application_to_manager(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Member application not found")
     if (
         application.payment_method != "online"
-        or application.payment_status != "district_credited"
+        or application.payment_status not in ("credited", "district_credited")
+        or application.application_status == "approval_pending"
+        or application.branch_forwarded_to_manager_at is not None
     ):
         raise HTTPException(
             status.HTTP_409_CONFLICT,
-            "Only District Accountant-credited applications can be forwarded to the Branch Manager",
+            "Only credited, unforwarded online applications can be forwarded to the Branch Manager",
         )
+    was_district_credited = application.payment_status == "district_credited"
     application.payment_status = "credited"
     application.application_status = "approval_pending"
     application.branch_forwarded_to_manager_by_user_id = accountant.id
-    application.branch_forwarded_to_manager_at = datetime.utcnow()
+    now = datetime.utcnow()
+    application.branch_forwarded_to_manager_at = now
+    registration_share = get_initial_registration_share(
+        db,
+        application,
+        for_update=True,
+    )
+    if registration_share is not None and was_district_credited:
+        registration_share.branch_verified_by = accountant.id
+        registration_share.branch_verified_at = now
     try:
         db.commit()
     except SQLAlchemyError as exc:
@@ -798,6 +881,7 @@ def forward_district_credited_application_to_manager(
         payment_status=application.payment_status,
         application_status=application.application_status,
         payment_review_note=application.district_verification_note,
+        **_registration_share_response_fields(db, application),
         workflow_audit=_workflow_audit_out(db, application),
     )
 
@@ -851,6 +935,7 @@ async def list_branch_manager_pending_applications(
                 ),
                 payment_transaction_id=application.payment_transaction_id,
                 membership_fee=application.membership_fee,
+                **_registration_share_response_fields(db, application),
                 payment_method=application.payment_method,
                 registered_by=registered_by,
                 workflow_audit=_workflow_audit_out(db, application),
@@ -979,6 +1064,7 @@ async def list_approved_member_applications(
             payment_method=application.payment_method,
             payment_status=application.payment_status,
             membership_fee=application.membership_fee,
+            **_registration_share_response_fields(db, application),
             registered_by=registered_by,
             approved_at=application.approved_at,
             created_at=application.created_at,
@@ -1127,7 +1213,24 @@ def decide_member_application(
         application.application_status = "rejected"
         application.rejection_reason = decision.note.strip()
     application.approved_by = manager.id
-    application.approved_at = datetime.utcnow()
+    now = datetime.utcnow()
+    application.approved_at = now
+    registration_share = get_initial_registration_share(
+        db,
+        application,
+        for_update=True,
+    )
+    if registration_share is not None:
+        if decision.status == "approved":
+            registration_share.member_code = application.member_code
+            registration_share.status = "APPROVED"
+            registration_share.approved_by = manager.id
+            registration_share.approved_at = now
+        else:
+            registration_share.status = "REJECTED"
+            registration_share.rejected_by = manager.id
+            registration_share.rejected_at = now
+            registration_share.rejection_reason = application.rejection_reason
     try:
         db.commit()
     except IntegrityError as exc:
@@ -1153,6 +1256,7 @@ def decide_member_application(
         approved_by_name=final_approver.name if final_approver else None,
         approved_by_role=final_approver.role if final_approver else None,
         approved_at=application.approved_at,
+        **_registration_share_response_fields(db, application),
         workflow_audit=workflow_audit,
     )
 
@@ -1176,6 +1280,7 @@ def _cash_application_out(
         address=application.address,
         aadhaar_last4=application.aadhaar_last4,
         membership_fee=application.membership_fee,
+        **_registration_share_response_fields(db, application),
         payment_status=application.payment_status,
         registered_by=registered_by,
         workflow_audit=_workflow_audit_out(db, application),
@@ -1259,6 +1364,17 @@ def verify_member_application_cash_receipt(
     application.cashier_reviewed_by_user_id = cashier.id
     application.cashier_reviewed_at = now
     application.cashier_review_note = decision.note.strip() if decision.note else None
+    registration_share = get_initial_registration_share(
+        db,
+        application,
+        for_update=True,
+    )
+    if registration_share is not None:
+        registration_share.cashier_id = cashier.id
+        registration_share.cashier_reviewed_at = now
+        registration_share.cash_credited_at = (
+            now if decision.status == "received" else None
+        )
     try:
         db.commit()
     except SQLAlchemyError as exc:
@@ -1273,6 +1389,7 @@ def verify_member_application_cash_receipt(
         payment_status=application.payment_status,
         application_status=application.application_status,
         payment_review_note=application.cashier_review_note,
+        **_registration_share_response_fields(db, application),
         workflow_audit=_workflow_audit_out(db, application),
     )
 
@@ -1325,12 +1442,21 @@ def verify_member_application_cash(
             "The staff member who received the cash cannot approve the cash application",
         )
 
+    now = datetime.utcnow()
     if decision.status == "approved":
         application.payment_status = "cash_approved"
         application.application_status = "approval_pending"
     application.payment_reviewed_by = accountant.id
-    application.payment_reviewed_at = datetime.utcnow()
+    application.payment_reviewed_at = now
     application.payment_review_note = decision.note.strip() if decision.note else None
+    registration_share = get_initial_registration_share(
+        db,
+        application,
+        for_update=True,
+    )
+    if registration_share is not None:
+        registration_share.branch_accountant_id = accountant.id
+        registration_share.branch_accountant_verified_at = now
     try:
         db.commit()
     except SQLAlchemyError as exc:
@@ -1345,5 +1471,6 @@ def verify_member_application_cash(
         payment_status=application.payment_status,
         application_status=application.application_status,
         payment_review_note=application.payment_review_note,
+        **_registration_share_response_fields(db, application),
         workflow_audit=_workflow_audit_out(db, application),
     )

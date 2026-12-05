@@ -25,8 +25,9 @@ class ShareUpdate(BaseModel):
 class ShareResponse(BaseModel):
     id: int
     member_application_id: int
-    member_code: str
+    member_code: str | None
     share_number: str
+    source_type: str
     number_of_shares: int
     share_amount: Decimal
     total_amount: Decimal

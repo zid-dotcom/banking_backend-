@@ -1,12 +1,13 @@
 from sqlalchemy import (
     Column,
-    Integer,
-    String,
-    Numeric,
+    CheckConstraint,
     DateTime,
     ForeignKey,
-    CheckConstraint,
+    Integer,
     Index,
+    Numeric,
+    String,
+    text,
 )
 from sqlalchemy.sql import func
 
@@ -29,8 +30,19 @@ class Share(Base):
             "share_amount > 0 AND total_amount > 0",
             name="check_share_amount_positive",
         ),
+        CheckConstraint(
+            "source_type IN ('registration', 'purchase')",
+            name="check_share_source_type",
+        ),
         Index("ix_shares_member_code", "member_code"),
         Index("ix_shares_member_application_id", "member_application_id"),
+        Index(
+            "uq_shares_registration_application",
+            "member_application_id",
+            unique=True,
+            sqlite_where=text("source_type = 'registration'"),
+            postgresql_where=text("source_type = 'registration'"),
+        ),
     )
 
     id = Column(Integer, primary_key=True, index=True)
@@ -39,7 +51,7 @@ class Share(Base):
     # Member / Share Owner
     # --------------------------------
 
-    # Approved member application
+    # Linked member application; member code is assigned on approval.
     member_application_id = Column(
         Integer,
         ForeignKey("member_applications.id"),
@@ -49,7 +61,7 @@ class Share(Base):
     # Actual membership code, e.g. VA001NJ
     member_code = Column(
         String(40),
-        nullable=False,
+        nullable=True,
     )
 
     # --------------------------------
@@ -72,6 +84,12 @@ class Share(Base):
         String(50),
         nullable=True,
         index=True,
+    )
+
+    source_type = Column(
+        String(20),
+        nullable=False,
+        default="purchase",
     )
 
     # --------------------------------
@@ -98,7 +116,7 @@ class Share(Base):
     )  # ONLINE / CASH
     
     # Online payment details
-    transaction_id = Column(String(100), nullable=True)
+    transaction_id = Column(String(120), nullable=True)
     payment_proof = Column(String(500), nullable=True)
 
     status = Column(
@@ -138,6 +156,17 @@ class Share(Base):
         nullable=True,
     )
 
+    branch_accountant_forwarded_by = Column(
+        Integer,
+        ForeignKey("users.id"),
+        nullable=True,
+    )
+
+    branch_accountant_forwarded_at = Column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
     # --------------------------------
     # District Accountant Credit
     # ONLINE only
@@ -146,6 +175,11 @@ class Share(Base):
     district_accountant_id = Column(
         Integer,
         ForeignKey("users.id"),
+        nullable=True,
+    )
+
+    district_accountant_verified_at = Column(
+        DateTime(timezone=True),
         nullable=True,
     )
 
@@ -162,6 +196,11 @@ class Share(Base):
     cashier_id = Column(
         Integer,
         ForeignKey("users.id"),
+        nullable=True,
+    )
+
+    cashier_reviewed_at = Column(
+        DateTime(timezone=True),
         nullable=True,
     )
 

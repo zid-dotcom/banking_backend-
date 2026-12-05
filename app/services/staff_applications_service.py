@@ -11,6 +11,7 @@ from app.models.user import User
 from app.schemas.savings_cash_workflow import SavingsCashApplicationOut
 from app.schemas.staff_applications import StaffMemberApplicationOut
 from app.services import member_registration_service, savings_cash_workflow_service
+from app.services.registration_share_service import registration_share_details
 
 
 def _application_date_bounds(
@@ -115,6 +116,7 @@ def _member_application_outputs(
                 "Member application references a missing branch",
             )
         audit = member_registration_service._workflow_audit_out(db, application)
+        registration_shares, total_due = registration_share_details(db, application)
         submitted_by = audit.submitted_by
         if not submitted_by:
             raise HTTPException(
@@ -132,6 +134,8 @@ def _member_application_outputs(
                 payment_method=application.payment_method,
                 payment_status=application.payment_status,
                 membership_fee=application.membership_fee,
+                registration_shares=registration_shares,
+                total_due=total_due,
                 application_status=application.application_status,
                 submitted_by=submitted_by,
                 workflow_audit=audit,

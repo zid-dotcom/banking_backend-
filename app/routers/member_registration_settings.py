@@ -55,7 +55,10 @@ def superadmin_get_member_registration_settings(
     response_model=MemberRegistrationSettingsOut,
     tags=["Public APIs"],
     summary="Get fee and QR image for member registration",
-    description="Public endpoint for the member-registration form. Returns only the configured fee and QR image URL.",
+    description=(
+        "Returns the registration fee, active share price, required initial share "
+        "count, share total, combined amount due, and payment QR image URL."
+    ),
 )
 def public_get_member_registration_settings(db: Session = Depends(get_db)):
     return member_registration_settings_service.get_member_registration_settings(db)

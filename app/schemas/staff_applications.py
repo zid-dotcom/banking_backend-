@@ -4,6 +4,7 @@ from decimal import Decimal
 from pydantic import BaseModel
 
 from app.schemas.member_registration import (
+    InitialRegistrationSharesOut,
     MemberRegistrationWorkflowAuditOut,
     WorkflowActorOut,
 )
@@ -19,6 +20,8 @@ class StaffMemberApplicationOut(BaseModel):
     payment_method: str
     payment_status: str
     membership_fee: Decimal
+    registration_shares: InitialRegistrationSharesOut | None = None
+    total_due: Decimal
     application_status: str
     submitted_by: WorkflowActorOut
     workflow_audit: MemberRegistrationWorkflowAuditOut

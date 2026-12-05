@@ -149,10 +149,20 @@ class MemberRegistrationWorkflowAuditOut(BaseModel):
     final_decision_note: str | None = None
 
 
+class InitialRegistrationSharesOut(BaseModel):
+    share_number: str
+    number_of_shares: int
+    share_amount: Decimal
+    total_amount: Decimal
+    status: str
+
+
 class MemberApplicationSubmissionOut(BaseModel):
     application_code: str
     branch_office_code: str
     membership_fee: Decimal
+    registration_shares: InitialRegistrationSharesOut
+    total_due: Decimal
     payment_method: str
     payment_status: str
     application_status: str
@@ -173,6 +183,8 @@ class PendingPaymentApplicationOut(BaseModel):
     phone: str
     payment_transaction_id: str
     membership_fee: Decimal
+    registration_shares: InitialRegistrationSharesOut | None = None
+    total_due: Decimal
     payment_screenshot_url: str
     payment_method: str
     payment_status: str
@@ -201,6 +213,8 @@ class PaymentVerificationOut(BaseModel):
     payment_status: str
     application_status: str
     payment_review_note: str | None
+    registration_shares: InitialRegistrationSharesOut | None = None
+    total_due: Decimal
     workflow_audit: MemberRegistrationWorkflowAuditOut = Field(
         default_factory=MemberRegistrationWorkflowAuditOut
     )
@@ -213,6 +227,8 @@ class PendingCashApplicationOut(BaseModel):
     address: str
     aadhaar_last4: str
     membership_fee: Decimal
+    registration_shares: InitialRegistrationSharesOut | None = None
+    total_due: Decimal
     payment_status: str
     registered_by: RegisteredByOut | None
     workflow_audit: MemberRegistrationWorkflowAuditOut = Field(
@@ -262,6 +278,8 @@ class MemberApplicationApprovalOut(BaseModel):
     approved_by_name: str | None = None
     approved_by_role: str | None = None
     approved_at: datetime | None = None
+    registration_shares: InitialRegistrationSharesOut | None = None
+    total_due: Decimal
     workflow_audit: MemberRegistrationWorkflowAuditOut = Field(
         default_factory=MemberRegistrationWorkflowAuditOut
     )
@@ -279,6 +297,8 @@ class PendingManagerApprovalOut(BaseModel):
     aadhaar_back_url: str
     payment_transaction_id: str | None
     membership_fee: Decimal
+    registration_shares: InitialRegistrationSharesOut | None = None
+    total_due: Decimal
     payment_method: str
     registered_by: RegisteredByOut | None
     workflow_audit: MemberRegistrationWorkflowAuditOut = Field(
@@ -301,6 +321,8 @@ class ApprovedMemberOut(BaseModel):
     payment_method: str
     payment_status: str
     membership_fee: Decimal
+    registration_shares: InitialRegistrationSharesOut | None = None
+    total_due: Decimal
     registered_by: RegisteredByOut | None
     approved_at: datetime | None
     created_at: datetime

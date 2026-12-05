@@ -387,6 +387,7 @@ async def submit_share(
         referral_code=valid_referral_code,
 
         status="PENDING",
+        source_type="purchase",
 
         submitted_by=current_user.id,
     )
@@ -585,6 +586,11 @@ async def update_share(
             status_code=400,
             detail="Only pending shares can be updated",
         )
+    if share.source_type != "purchase":
+        raise HTTPException(
+            status_code=409,
+            detail="Registration shares cannot be changed through the share-purchase API",
+        )
 
     # -------------------------------------
     # DETERMINE FINAL PAYMENT METHOD
@@ -772,6 +778,11 @@ async def delete_share(
         raise HTTPException(
             status_code=400,
             detail="Only pending shares can be deleted",
+        )
+    if share.source_type != "purchase":
+        raise HTTPException(
+            status_code=409,
+            detail="Registration shares cannot be deleted through the share-purchase API",
         )
 
     payment_proof_key = share.payment_proof
