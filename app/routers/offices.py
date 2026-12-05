@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.dependencies import require_roles
+from app.models.user import User
 from app.schemas.office import (
     OfficeCreate,
     OfficeNameUpdate,
@@ -27,6 +28,20 @@ def hr_list_offices(
     _=Depends(require_roles("HR_HEAD")),
 ):
     return office_service.list_active_offices(db)
+
+
+@router.get(
+    "/district-accountant/branches",
+    response_model=list[OfficeOut],
+    tags=["District Accountant Office APIs"],
+    summary="List branches in the District Accountant's district",
+    description="**Allowed roles:** DISTRICT_ACCOUNTANT. Returns branches assigned to the authenticated District Accountant's district.",
+)
+def district_accountant_list_branches(
+    db: Session = Depends(get_db),
+    accountant: User = Depends(require_roles("DISTRICT_ACCOUNTANT")),
+):
+    return office_service.list_district_branches(db, accountant)
 
 
 @router.post(

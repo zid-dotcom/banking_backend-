@@ -14,6 +14,7 @@ from app.schemas.member_registration import (
 )
 from app.schemas.office import OfficeCreate, OfficeNameUpdate, OfficeOut
 from app.services.cost_centre_service import to_summary as cost_centre_to_summary
+from app.services.savings_cash_workflow_service import _district_for_staff
 
 
 def _to_out(db: Session, office: Office) -> OfficeOut:
@@ -232,6 +233,20 @@ def list_active_offices(db: Session) -> list[OfficeOut]:
     offices = db.query(Office).order_by(Office.id).all()
     offices = [office for office in offices if is_office_active(db, office.id)]
     return [_to_out(db, office) for office in offices]
+
+
+def list_district_branches(db: Session, district_accountant: User) -> list[OfficeOut]:
+    district = _district_for_staff(db, district_accountant)
+    branches = (
+        db.query(Office)
+        .filter(
+            Office.office_type == "branch",
+            Office.district_id == district.id,
+        )
+        .order_by(Office.id)
+        .all()
+    )
+    return [_to_out(db, branch) for branch in branches]
 
 
 def get_member_registration_office_options(
