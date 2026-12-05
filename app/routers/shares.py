@@ -1,4 +1,5 @@
 import logging
+from datetime import datetime
 from decimal import Decimal
 from secrets import token_hex
 
@@ -10,18 +11,26 @@ from fastapi import (
     File,
     UploadFile,
 )
-from sqlalchemy.orm import Session
 from sqlalchemy import func
+from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.dependencies import require_roles
 
 from app.models.share import Share
 from app.models.share_setting import ShareSetting
+from app.models.share_workflow import ShareWorkflowReview
 from app.models.user import User
 from app.models.member_application import MemberApplication
 
-from app.schemas.share import ShareResponse
+from app.schemas.share import (
+    ShareCashAccountantDecision,
+    ShareCashReceiptDecision,
+    ShareManagerDecision,
+    ShareResponse,
+    ShareWorkflowOut,
+)
+from app.services import share_workflow_service
 
 from app.services.object_storage_service import (
     upload_image,
@@ -394,6 +403,16 @@ async def submit_share(
 
     try:
         db.add(share)
+        db.flush()
+        db.add(
+            ShareWorkflowReview(
+                share_id=share.id,
+                stage="submission",
+                decision="submitted",
+                reviewed_by_user_id=current_user.id,
+                reviewed_at=datetime.utcnow(),
+            )
+        )
         db.commit()
         db.refresh(share)
 
@@ -427,6 +446,149 @@ def get_my_submitted_shares(
         )
         .order_by(Share.id.desc())
         .all()
+    )
+
+
+@router.get(
+    "/staff/pending",
+    response_model=list[ShareWorkflowOut],
+    tags=["Share Cash Workflow APIs"],
+    summary="List pending share purchases submitted by this staff member",
+)
+def list_staff_pending_shares(
+    current_user: User = Depends(require_roles(*SHARE_STAFF_ROLES)),
+    db: Session = Depends(get_db),
+):
+    return share_workflow_service.list_staff_pending_shares(db, current_user)
+
+
+@router.get(
+    "/staff/approved",
+    response_model=list[ShareWorkflowOut],
+    tags=["Share Cash Workflow APIs"],
+    summary="List approved share purchases submitted by this staff member",
+)
+def list_staff_approved_shares(
+    current_user: User = Depends(require_roles(*SHARE_STAFF_ROLES)),
+    db: Session = Depends(get_db),
+):
+    return share_workflow_service.list_staff_approved_shares(db, current_user)
+
+
+@router.get(
+    "/cashier/pending-cash",
+    response_model=list[ShareWorkflowOut],
+    tags=["Share Cash Workflow APIs"],
+    summary="List cash share purchases awaiting Cashier receipt verification",
+)
+def list_cashier_pending_shares(
+    cashier: User = Depends(require_roles("CASHIER")),
+    db: Session = Depends(get_db),
+):
+    return share_workflow_service.list_cashier_pending_shares(db, cashier)
+
+
+@router.patch(
+    "/cashier/{share_id}/cash-receipt",
+    response_model=ShareWorkflowOut,
+    tags=["Share Cash Workflow APIs"],
+    summary="Record Cashier receipt of cash for a share purchase",
+)
+def review_share_cash_receipt(
+    share_id: int,
+    data: ShareCashReceiptDecision,
+    cashier: User = Depends(require_roles("CASHIER")),
+    db: Session = Depends(get_db),
+):
+    return share_workflow_service.review_share_cash_receipt(
+        db,
+        share_id,
+        data,
+        cashier,
+    )
+
+
+@router.get(
+    "/accountant/pending-cash",
+    response_model=list[ShareWorkflowOut],
+    tags=["Share Cash Workflow APIs"],
+    summary="List cash share purchases awaiting Branch Accountant verification",
+)
+def list_accountant_pending_cash_shares(
+    accountant: User = Depends(require_roles("BRANCH_ACCOUNTANT")),
+    db: Session = Depends(get_db),
+):
+    return share_workflow_service.list_accountant_pending_cash_shares(db, accountant)
+
+
+@router.patch(
+    "/accountant/{share_id}/cash-credit",
+    response_model=ShareWorkflowOut,
+    tags=["Share Cash Workflow APIs"],
+    summary="Verify cash credit for a share purchase",
+)
+def review_share_cash_as_accountant(
+    share_id: int,
+    data: ShareCashAccountantDecision,
+    accountant: User = Depends(require_roles("BRANCH_ACCOUNTANT")),
+    db: Session = Depends(get_db),
+):
+    return share_workflow_service.review_share_cash_as_accountant(
+        db,
+        share_id,
+        data,
+        accountant,
+    )
+
+
+@router.patch(
+    "/accountant/{share_id}/forward-to-manager",
+    response_model=ShareWorkflowOut,
+    tags=["Share Cash Workflow APIs"],
+    summary="Forward credited cash share purchase to Branch Manager",
+)
+def forward_cash_share_to_manager(
+    share_id: int,
+    accountant: User = Depends(require_roles("BRANCH_ACCOUNTANT")),
+    db: Session = Depends(get_db),
+):
+    return share_workflow_service.forward_cash_share_to_manager(
+        db,
+        share_id,
+        accountant,
+    )
+
+
+@router.get(
+    "/branch-manager/pending-approval",
+    response_model=list[ShareWorkflowOut],
+    tags=["Share Cash Workflow APIs"],
+    summary="List cash share purchases awaiting Branch Manager approval",
+)
+def list_manager_pending_shares(
+    manager: User = Depends(require_roles("BRANCH_MANAGER")),
+    db: Session = Depends(get_db),
+):
+    return share_workflow_service.list_manager_pending_shares(db, manager)
+
+
+@router.patch(
+    "/branch-manager/{share_id}/decision",
+    response_model=ShareWorkflowOut,
+    tags=["Share Cash Workflow APIs"],
+    summary="Approve or reject a cash share purchase",
+)
+def decide_share_purchase(
+    share_id: int,
+    data: ShareManagerDecision,
+    manager: User = Depends(require_roles("BRANCH_MANAGER")),
+    db: Session = Depends(get_db),
+):
+    return share_workflow_service.decide_share_purchase(
+        db,
+        share_id,
+        data,
+        manager,
     )
 
 
@@ -590,6 +752,16 @@ async def update_share(
         raise HTTPException(
             status_code=409,
             detail="Registration shares cannot be changed through the share-purchase API",
+        )
+    reviews = (
+        db.query(ShareWorkflowReview)
+        .filter(ShareWorkflowReview.share_id == share.id)
+        .all()
+    )
+    if any(review.stage != "submission" for review in reviews):
+        raise HTTPException(
+            status_code=409,
+            detail="Share cannot be updated after payment review has started",
         )
 
     # -------------------------------------
@@ -784,10 +956,23 @@ async def delete_share(
             status_code=409,
             detail="Registration shares cannot be deleted through the share-purchase API",
         )
+    reviews = (
+        db.query(ShareWorkflowReview)
+        .filter(ShareWorkflowReview.share_id == share.id)
+        .all()
+    )
+    if any(review.stage != "submission" for review in reviews):
+        raise HTTPException(
+            status_code=409,
+            detail="Share cannot be deleted after payment review has started",
+        )
 
     payment_proof_key = share.payment_proof
 
     try:
+        db.query(ShareWorkflowReview).filter(
+            ShareWorkflowReview.share_id == share.id
+        ).delete(synchronize_session=False)
         db.delete(share)
         db.commit()
 

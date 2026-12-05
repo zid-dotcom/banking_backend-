@@ -8,6 +8,7 @@ from app.core.database import get_db
 from app.core.dependencies import require_roles
 from app.models.user import User
 from app.schemas.savings_cash_workflow import (
+    CashWorkflowApplicationType,
     CashWorkflowHistoryOut,
     SavingsCashAccountantDecision,
     SavingsCashApplicationOut,
@@ -15,7 +16,10 @@ from app.schemas.savings_cash_workflow import (
     SavingsCashReviewDecision,
     SavingsOnlinePaymentDecision,
 )
-from app.services import savings_cash_workflow_service
+from app.services import (
+    staff_workflow_history_service,
+    savings_cash_workflow_service,
+)
 
 router = APIRouter()
 
@@ -261,12 +265,16 @@ async def list_manager_approved_online_savings_applications(
 @router.get(
     "/cashier/workflow-history",
     response_model=list[CashWorkflowHistoryOut],
-    description="Returns cash member and Savings applications on which this Cashier acted. Filters by action date in Asia/Kolkata; defaults to today, accepts both from_date and to_date, or all_dates=true.",
+    description="Returns cash member registrations, Savings applications, and share purchases on which this Cashier acted. Filter by application_type and action date in Asia/Kolkata.",
     tags=["Cashier Account Application APIs"],
 )
 def list_cashier_workflow_history(
     limit: Annotated[int, Query(ge=1, le=100)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
+    application_type: Annotated[
+        CashWorkflowApplicationType | None,
+        Query(description="Optional filter: member_registration, savings, or shares"),
+    ] = None,
     from_date: Annotated[
         date | None,
         Query(description="Inclusive start date, YYYY-MM-DD"),
@@ -282,7 +290,7 @@ def list_cashier_workflow_history(
     db: Session = Depends(get_db),
     cashier: User = Depends(require_roles("CASHIER")),
 ):
-    return savings_cash_workflow_service.list_branch_cash_workflow_history(
+    return staff_workflow_history_service.list_branch_cash_workflow_history(
         db,
         cashier,
         "CASHIER",
@@ -291,18 +299,23 @@ def list_cashier_workflow_history(
         from_date,
         to_date,
         all_dates,
+        application_type=application_type,
     )
 
 
 @router.get(
     "/accountant/workflow-history",
     response_model=list[CashWorkflowHistoryOut],
-    description="Returns member and Savings applications on which this Branch Accountant acted. Filters by action date in Asia/Kolkata; defaults to today, accepts both from_date and to_date, or all_dates=true.",
+    description="Returns member registrations, Savings applications, and share purchases on which this Branch Accountant acted. Filter by application_type and action date in Asia/Kolkata.",
     tags=["Branch Accountant Account Application APIs"],
 )
 def list_accountant_workflow_history(
     limit: Annotated[int, Query(ge=1, le=100)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
+    application_type: Annotated[
+        CashWorkflowApplicationType | None,
+        Query(description="Optional filter: member_registration, savings, or shares"),
+    ] = None,
     from_date: Annotated[
         date | None,
         Query(description="Inclusive start date, YYYY-MM-DD"),
@@ -318,7 +331,7 @@ def list_accountant_workflow_history(
     db: Session = Depends(get_db),
     accountant: User = Depends(require_roles("BRANCH_ACCOUNTANT")),
 ):
-    return savings_cash_workflow_service.list_branch_cash_workflow_history(
+    return staff_workflow_history_service.list_branch_cash_workflow_history(
         db,
         accountant,
         "BRANCH_ACCOUNTANT",
@@ -327,6 +340,7 @@ def list_accountant_workflow_history(
         from_date,
         to_date,
         all_dates,
+        application_type=application_type,
     )
 
 
@@ -334,16 +348,20 @@ def list_accountant_workflow_history(
     "/district-accountant/workflow-history",
     response_model=list[CashWorkflowHistoryOut],
     description=(
-        "Returns member-registration and Savings applications on which this District "
-        "Accountant acted, including full workflow audit. Filters by action date in "
-        "Asia/Kolkata; defaults to today, accepts both from_date and to_date, or "
-        "all_dates=true. Optionally filter to one branch using branch_code."
+        "Returns member registrations, Savings applications, and share purchases on "
+        "which this District Accountant acted, including full workflow audit. Filter "
+        "by application_type and action date in Asia/Kolkata; optionally filter to "
+        "one branch using branch_code."
     ),
     tags=["District Accountant Savings Account Application APIs"],
 )
 def list_district_accountant_workflow_history(
     limit: Annotated[int, Query(ge=1, le=100)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
+    application_type: Annotated[
+        CashWorkflowApplicationType | None,
+        Query(description="Optional filter: member_registration, savings, or shares"),
+    ] = None,
     from_date: Annotated[
         date | None,
         Query(description="Inclusive start date, YYYY-MM-DD"),
@@ -363,7 +381,7 @@ def list_district_accountant_workflow_history(
     db: Session = Depends(get_db),
     accountant: User = Depends(require_roles("DISTRICT_ACCOUNTANT")),
 ):
-    return savings_cash_workflow_service.list_district_cash_workflow_history(
+    return staff_workflow_history_service.list_district_cash_workflow_history(
         db,
         accountant,
         limit,
@@ -372,18 +390,23 @@ def list_district_accountant_workflow_history(
         to_date,
         branch_code,
         all_dates,
+        application_type=application_type,
     )
 
 
 @router.get(
     "/branch-manager/workflow-history",
     response_model=list[CashWorkflowHistoryOut],
-    description="Returns member and Savings applications on which this Branch Manager acted. Filters by action date in Asia/Kolkata; defaults to today, accepts both from_date and to_date, or all_dates=true.",
+    description="Returns member registrations, Savings applications, and share purchases on which this Branch Manager acted. Filter by application_type and action date in Asia/Kolkata.",
     tags=["Branch Manager Account Application APIs"],
 )
 def list_manager_workflow_history(
     limit: Annotated[int, Query(ge=1, le=100)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
+    application_type: Annotated[
+        CashWorkflowApplicationType | None,
+        Query(description="Optional filter: member_registration, savings, or shares"),
+    ] = None,
     from_date: Annotated[
         date | None,
         Query(description="Inclusive start date, YYYY-MM-DD"),
@@ -399,7 +422,7 @@ def list_manager_workflow_history(
     db: Session = Depends(get_db),
     manager: User = Depends(require_roles("BRANCH_MANAGER")),
 ):
-    return savings_cash_workflow_service.list_branch_cash_workflow_history(
+    return staff_workflow_history_service.list_branch_cash_workflow_history(
         db,
         manager,
         "BRANCH_MANAGER",
@@ -408,4 +431,5 @@ def list_manager_workflow_history(
         from_date,
         to_date,
         all_dates,
+        application_type=application_type,
     )

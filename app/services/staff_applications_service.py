@@ -10,7 +10,11 @@ from app.models.savings_account import SavingsCashApplicationReview
 from app.models.user import User
 from app.schemas.savings_cash_workflow import SavingsCashApplicationOut
 from app.schemas.staff_applications import StaffMemberApplicationOut
-from app.services import member_registration_service, savings_cash_workflow_service
+from app.services import (
+    member_registration_service,
+    staff_workflow_history_service,
+    savings_cash_workflow_service,
+)
 from app.services.registration_share_service import registration_share_details
 
 
@@ -26,7 +30,10 @@ def _application_date_bounds(
                 "all_dates cannot be combined with from_date or to_date",
             )
         return None, None
-    return savings_cash_workflow_service.history_date_bounds(from_date, to_date)
+    return staff_workflow_history_service.history_date_bounds(
+        from_date,
+        to_date,
+    )
 
 
 def list_my_pending_member_applications(

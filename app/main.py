@@ -16,11 +16,13 @@ from app.routers import (
     offices,
     savings_schemes,
     savings_cash_workflow,
+    staff_activity_history,
     dashboard,
     roles,
     staff_schemes,
     share_setting,
     shares, 
+    shares_online_flow,
     staff_applications,
 )
 
@@ -69,6 +71,14 @@ tags_metadata = [
             "for all historical records. Results are paginated."
         ),
     },
+    {
+        "name": "Staff Activity History APIs",
+        "description": (
+            "View this staff member's submitted member registrations, Savings "
+            "applications, and share purchases with totals by payment method. "
+            "Date filters use Asia/Kolkata."
+        ),
+    },
     {"name": "Branch Accountant - Payment Review APIs"},
     {"name": "District Accountant - Online Payment APIs"},
     {"name": "Cashier - Cash Receipt APIs"},
@@ -78,6 +88,8 @@ tags_metadata = [
     {"name": "Central Dashboard APIs", "description": "CEO, GM, and SUPER_ADMIN read-only dashboard."},
     {"name": "Super Admin Share Settings APIs","description": "Configure one-share amount. SUPER_ADMIN only."},
     {"name": "Share APIs","description": "Submit, view, update, and delete share applications."},
+    {"name": "Share Cash Workflow APIs","description": "Cashier receipt, Branch Accountant verification and forwarding, Branch Manager approval, and staff-owned share-purchase lists."},
+    {"name": "Share Online Workflow APIs","description": "Branch Accountant and District Accountant verification and Branch Manager approval for online share purchases."},
 ]
 
 app = FastAPI(title="AFX Society ERP", openapi_tags=tags_metadata)
@@ -117,7 +129,9 @@ app.include_router(dashboard.router)
 app.include_router(roles.router)
 app.include_router(share_setting.router)
 app.include_router(shares.router)
+app.include_router(shares_online_flow.router)
 app.include_router(staff_applications.router)
+app.include_router(staff_activity_history.router)
 
 
 @app.get("/", include_in_schema=False)
