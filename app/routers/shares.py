@@ -624,6 +624,60 @@ def get_member_shares(
 
 
 # -----------------------------------------
+# GET APPROVED MEMBERS FOR SHARE SUBMISSION
+# Used to select a member before purchasing shares
+# -----------------------------------------
+
+@router.get("/members/approved")
+def get_approved_members_for_share(
+    search: str | None = None,
+    current_user: User = Depends(
+        require_roles(*SHARE_STAFF_ROLES)
+    ),
+    db: Session = Depends(get_db),
+):
+    query = (
+        db.query(MemberApplication)
+        .filter(
+            func.lower(MemberApplication.application_status) == "approved"
+        )
+    )
+
+    # Optional search by member code, name or application code
+    if search:
+        search_value = f"%{search.strip()}%"
+
+        query = query.filter(
+            (
+                MemberApplication.member_code.ilike(search_value)
+            ) |
+            (
+                MemberApplication.full_name.ilike(search_value)
+            ) |
+            (
+                MemberApplication.application_code.ilike(search_value)
+            )
+        )
+
+    members = (
+        query
+        .order_by(MemberApplication.id.desc())
+        .all()
+    )
+
+    return [
+        {
+            "member_application_id": member.id,
+            "member_code": member.member_code,
+            "full_name": member.full_name,
+            "application_code": member.application_code,
+            "referral_code": member.referral_code,
+        }
+        for member in members
+        if member.member_code
+    ]
+
+# -----------------------------------------
 # GET SINGLE SHARE
 # Only submitting staff can access
 # -----------------------------------------
