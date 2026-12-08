@@ -32,23 +32,6 @@ async def list_accountant_pending_online_shares(
     )
 
 
-@router.get(
-    "/accountant/pending-manager-forward",
-    response_model=list[ShareOnlineWorkflowOut],
-    summary="List credited online share purchases ready to forward to the Branch Manager",
-)
-async def list_accountant_pending_manager_forward_online_shares(
-    accountant: User = Depends(require_roles("BRANCH_ACCOUNTANT")),
-    db: Session = Depends(get_db),
-):
-    return await (
-        share_online_workflow_service.list_accountant_pending_manager_forward_online_shares(
-            db,
-            accountant,
-        )
-    )
-
-
 @router.patch(
     "/accountant/{share_id}/payment",
     response_model=ShareOnlineWorkflowOut,
