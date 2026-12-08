@@ -180,14 +180,25 @@ class ReferralCodeOut(BaseModel):
 class PendingPaymentApplicationOut(BaseModel):
     application_code: str
     full_name: str
+    date_of_birth: date | None = None
     phone: str
+    email: str | None = None
+    address: str
+    aadhaar_number: str
+    aadhaar_last4: str
+    pan_last4: str | None = None
+    aadhaar_front_url: str
+    aadhaar_back_url: str
     payment_transaction_id: str
     membership_fee: Decimal
     registration_shares: InitialRegistrationSharesOut | None = None
     total_due: Decimal
-    payment_screenshot_url: str
+    payment_screenshot_url: str | None = None
     payment_method: str
     payment_status: str
+    nominee_name: str | None = None
+    nominee_relationship: str | None = None
+    nominee_phone: str | None = None
     referral_code: str | None
     referral_person_name: str | None
     registered_by: RegisteredByOut | None = None
@@ -223,9 +234,19 @@ class PaymentVerificationOut(BaseModel):
 class PendingCashApplicationOut(BaseModel):
     application_code: str
     full_name: str
+    date_of_birth: date | None = None
     phone: str
+    email: str | None = None
     address: str
+    aadhaar_number: str
     aadhaar_last4: str
+    pan_last4: str | None = None
+    aadhaar_front_url: str
+    aadhaar_back_url: str
+    payment_screenshot_url: str | None = None
+    nominee_name: str | None = None
+    nominee_relationship: str | None = None
+    nominee_phone: str | None = None
     membership_fee: Decimal
     registration_shares: InitialRegistrationSharesOut | None = None
     total_due: Decimal
@@ -292,14 +313,20 @@ class PendingManagerApprovalOut(BaseModel):
     phone: str
     email: str | None
     address: str
+    aadhaar_number: str
     aadhaar_last4: str
+    pan_last4: str | None = None
     aadhaar_front_url: str
     aadhaar_back_url: str
     payment_transaction_id: str | None
+    payment_screenshot_url: str | None = None
     membership_fee: Decimal
     registration_shares: InitialRegistrationSharesOut | None = None
     total_due: Decimal
     payment_method: str
+    nominee_name: str | None = None
+    nominee_relationship: str | None = None
+    nominee_phone: str | None = None
     registered_by: RegisteredByOut | None
     workflow_audit: MemberRegistrationWorkflowAuditOut = Field(
         default_factory=MemberRegistrationWorkflowAuditOut

@@ -139,6 +139,7 @@ def get_referral_person(
 @router.get(
     "/accountant/member-registration/applications/pending-payment",
     response_model=list[PendingPaymentApplicationOut],
+    response_model_exclude_none=True,
     tags=["Branch Accountant - Payment Review APIs"],
 )
 async def list_pending_payment_applications(
@@ -190,6 +191,7 @@ def forward_member_application_to_district(
 @router.get(
     "/district-accountant/member-registration/applications/pending-payment",
     response_model=list[PendingPaymentApplicationOut],
+    response_model_exclude_none=True,
     tags=["District Accountant - Online Payment APIs"],
 )
 async def list_district_pending_payment_applications(
@@ -241,6 +243,7 @@ def forward_district_credited_application_to_manager(
 @router.get(
     "/branch-manager/member-registration/applications/pending-approval",
     response_model=list[PendingManagerApprovalOut],
+    response_model_exclude_none=True,
     tags=["Branch Manager - Final Approval APIs"],
 )
 async def list_branch_manager_pending_applications(
@@ -304,13 +307,14 @@ async def list_approved_member_applications(
 @router.get(
     "/cashier/member-registration/applications/pending-cash",
     response_model=list[PendingCashApplicationOut],
+    response_model_exclude_none=True,
     tags=["Cashier - Cash Receipt APIs"],
 )
-def list_pending_cashier_applications(
+async def list_pending_cashier_applications(
     db: Session = Depends(get_db),
     user: User = Depends(require_roles("CASHIER")),
 ):
-    return member_registration_service.list_pending_cashier_applications(db, user)
+    return await member_registration_service.list_pending_cashier_applications(db, user)
 
 
 @router.patch(
@@ -335,13 +339,14 @@ def verify_member_application_cash_receipt(
 @router.get(
     "/accountant/member-registration/applications/pending-cash",
     response_model=list[PendingCashApplicationOut],
+    response_model_exclude_none=True,
     tags=["Branch Accountant - Payment Review APIs"],
 )
-def list_pending_cash_accountant_applications(
+async def list_pending_cash_accountant_applications(
     db: Session = Depends(get_db),
     user: User = Depends(require_roles("BRANCH_ACCOUNTANT")),
 ):
-    return member_registration_service.list_pending_cash_accountant_applications(
+    return await member_registration_service.list_pending_cash_accountant_applications(
         db,
         user,
     )

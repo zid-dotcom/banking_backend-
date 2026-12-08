@@ -100,6 +100,43 @@ def _workflow_actor_out(
     )
 
 
+def _pending_member_numbers(
+    application: MemberApplication,
+) -> tuple[str, str | None]:
+    cipher, _ = aadhaar_cipher()
+    aadhaar_number = cipher.decrypt(application.aadhaar_encrypted.encode()).decode()
+    pan_last4 = None
+    if application.pan_encrypted:
+        pan_number = cipher.decrypt(application.pan_encrypted.encode()).decode()
+        pan_last4 = pan_number[-4:]
+    return aadhaar_number, pan_last4
+
+
+async def _pending_member_details(
+    application: MemberApplication,
+) -> dict[str, date | str | None]:
+    aadhaar_number, pan_last4 = _pending_member_numbers(application)
+    return {
+        "date_of_birth": application.date_of_birth,
+        "email": application.email,
+        "address": application.address,
+        "aadhaar_number": aadhaar_number,
+        "aadhaar_last4": application.aadhaar_last4,
+        "pan_last4": pan_last4,
+        "aadhaar_front_url": await create_private_download_url(
+            application.aadhaar_front_key
+        ),
+        "aadhaar_back_url": await create_private_download_url(
+            application.aadhaar_back_key
+        ),
+        "payment_screenshot_url": (
+            await create_private_download_url(application.payment_proof_key)
+            if application.payment_proof_key
+            else None
+        ),
+    }
+
+
 def _workflow_audit_out(
     db: Session,
     application: MemberApplication,
@@ -464,17 +501,16 @@ async def list_pending_payment_applications(
             PendingPaymentApplicationOut(
                 application_code=application.application_code,
                 full_name=application.full_name,
+                **await _pending_member_details(application),
                 phone=application.phone,
                 payment_transaction_id=application.payment_transaction_id or "",
                 membership_fee=application.membership_fee,
                 **_registration_share_response_fields(db, application),
-                payment_screenshot_url=(
-                    await create_private_download_url(application.payment_proof_key)
-                    if application.payment_proof_key
-                    else ""
-                ),
                 payment_method=application.payment_method,
                 payment_status=application.payment_status,
+                nominee_name=application.nominee_name,
+                nominee_relationship=application.nominee_relationship,
+                nominee_phone=application.nominee_phone,
                 referral_code=application.referral_code,
                 referral_person_name=referral_person.full_name if referral_person else None,
                 registered_by=(
@@ -714,17 +750,16 @@ async def list_district_pending_payment_applications(
             PendingPaymentApplicationOut(
                 application_code=application.application_code,
                 full_name=application.full_name,
+                **await _pending_member_details(application),
                 phone=application.phone,
                 payment_transaction_id=application.payment_transaction_id or "",
                 membership_fee=application.membership_fee,
                 **_registration_share_response_fields(db, application),
-                payment_screenshot_url=(
-                    await create_private_download_url(application.payment_proof_key)
-                    if application.payment_proof_key
-                    else ""
-                ),
                 payment_method=application.payment_method,
                 payment_status=application.payment_status,
+                nominee_name=application.nominee_name,
+                nominee_relationship=application.nominee_relationship,
+                nominee_phone=application.nominee_phone,
                 referral_code=application.referral_code,
                 referral_person_name=referral_person.full_name if referral_person else None,
                 registered_by=(
@@ -922,21 +957,15 @@ async def list_branch_manager_pending_applications(
             PendingManagerApprovalOut(
                 application_code=application.application_code,
                 full_name=application.full_name,
-                date_of_birth=application.date_of_birth,
                 phone=application.phone,
-                email=application.email,
-                address=application.address,
-                aadhaar_last4=application.aadhaar_last4,
-                aadhaar_front_url=await create_private_download_url(
-                    application.aadhaar_front_key
-                ),
-                aadhaar_back_url=await create_private_download_url(
-                    application.aadhaar_back_key
-                ),
+                **await _pending_member_details(application),
                 payment_transaction_id=application.payment_transaction_id,
                 membership_fee=application.membership_fee,
                 **_registration_share_response_fields(db, application),
                 payment_method=application.payment_method,
+                nominee_name=application.nominee_name,
+                nominee_relationship=application.nominee_relationship,
+                nominee_phone=application.nominee_phone,
                 registered_by=registered_by,
                 workflow_audit=_workflow_audit_out(db, application),
                 created_at=application.created_at,
@@ -1261,7 +1290,7 @@ def decide_member_application(
     )
 
 
-def _cash_application_out(
+async def _cash_application_out(
     db: Session,
     application: MemberApplication,
 ) -> PendingCashApplicationOut:
@@ -1276,9 +1305,11 @@ def _cash_application_out(
     return PendingCashApplicationOut(
         application_code=application.application_code,
         full_name=application.full_name,
+        **await _pending_member_details(application),
         phone=application.phone,
-        address=application.address,
-        aadhaar_last4=application.aadhaar_last4,
+        nominee_name=application.nominee_name,
+        nominee_relationship=application.nominee_relationship,
+        nominee_phone=application.nominee_phone,
         membership_fee=application.membership_fee,
         **_registration_share_response_fields(db, application),
         payment_status=application.payment_status,
@@ -1299,7 +1330,7 @@ def _cashier_branch(db: Session, cashier: User) -> Office:
     return branch
 
 
-def list_pending_cashier_applications(
+async def list_pending_cashier_applications(
     db: Session,
     cashier: User,
 ) -> list[PendingCashApplicationOut]:
@@ -1316,7 +1347,10 @@ def list_pending_cashier_applications(
         .order_by(MemberApplication.created_at)
         .all()
     )
-    return [_cash_application_out(db, application) for application in applications]
+    return [
+        await _cash_application_out(db, application)
+        for application in applications
+    ]
 
 
 def verify_member_application_cash_receipt(
@@ -1394,7 +1428,7 @@ def verify_member_application_cash_receipt(
     )
 
 
-def list_pending_cash_accountant_applications(
+async def list_pending_cash_accountant_applications(
     db: Session,
     accountant: User,
 ) -> list[PendingCashApplicationOut]:
@@ -1409,7 +1443,10 @@ def list_pending_cash_accountant_applications(
         .order_by(MemberApplication.created_at)
         .all()
     )
-    return [_cash_application_out(db, application) for application in applications]
+    return [
+        await _cash_application_out(db, application)
+        for application in applications
+    ]
 
 
 def verify_member_application_cash(
