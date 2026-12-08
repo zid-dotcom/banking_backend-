@@ -40,6 +40,12 @@ from app.services.share_workflow_service import _workflow_stage as _cash_share_s
 _BUSINESS_TIMEZONE = ZoneInfo("Asia/Kolkata")
 
 
+def _activity_at_utc(value: datetime) -> datetime:
+    if value.tzinfo is None or value.utcoffset() is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
 def _member_review_history(
     db: Session,
     application: MemberApplication,
@@ -393,6 +399,12 @@ def _workflow_history_records(
             )
         )
 
+    history = [
+        item.model_copy(
+            update={"activity_at": _activity_at_utc(item.activity_at)}
+        )
+        for item in history
+    ]
     history.sort(key=lambda item: item.activity_at, reverse=True)
     return history[offset : offset + limit]
 

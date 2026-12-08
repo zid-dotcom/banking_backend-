@@ -11,6 +11,7 @@ from app.routers import (
     employees,
     investment_schemes,
     loan_schemes,
+    member_auth,
     member_registration,
     member_registration_settings,
     offices,
@@ -28,6 +29,13 @@ from app.routers import (
 
 tags_metadata = [
     {"name": "Public APIs", "description": "No login needed."},
+    {
+        "name": "Member Authentication APIs",
+        "description": (
+            "Approved members activate their own login using a Branch Manager-issued "
+            "one-time code, then sign in with their member code and password."
+        ),
+    },
     {"name": "All Logged-in Users", "description": "Any valid login."},
     {"name": "Super Admin Employee APIs", "description": "Create, list, edit, deactivate, and link employee records. SUPER_ADMIN only."},
     {"name": "Super Admin Office APIs", "description": "Create and manage offices. District and branch account-number codes are assigned automatically and are immutable. SUPER_ADMIN only."},
@@ -65,7 +73,7 @@ tags_metadata = [
     {
         "name": "Staff - My Applications APIs",
         "description": (
-            "View your own pending and approved member-registration and Savings applications. "
+            "View your own pending and approved member-registration, Savings, and share applications. "
             "Date filters use Asia/Kolkata: omit both dates to see today's applications, "
             "provide both from_date and to_date for an inclusive range, or set all_dates=true "
             "for all historical records. Results are paginated."
@@ -112,6 +120,7 @@ app.add_middleware(
 )
 
 app.include_router(auth.router)
+app.include_router(member_auth.router)
 app.include_router(account_product_codes.router)
 app.include_router(account_applications.router)
 app.include_router(savings_cash_workflow.router)

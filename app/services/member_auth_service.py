@@ -1,0 +1,337 @@
+import hashlib
+import secrets
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from hmac import compare_digest
+
+from fastapi import HTTPException, status
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from app.core.security import hash_password, verify_password
+from app.models.account_application import SavingsAccountApplication
+from app.models.member_application import MemberApplication
+from app.models.member_login import MemberLogin
+from app.models.office import Office
+from app.models.role import Role
+from app.models.savings_account import SavingsAccount
+from app.models.savings_scheme import SavingsScheme
+from app.models.share import Share
+from app.models.user import User
+from app.schemas.member_auth import (
+    MemberActivationCodeOut,
+    MemberCurrentStatusOut,
+    MemberSavingsAccountOut,
+    MemberProfileOut,
+    MemberPasswordSetup,
+    MemberPasswordSetupOut,
+    MemberShareOut,
+)
+from app.services.member_registration_service import _pending_member_numbers
+from app.services.object_storage_service import create_private_download_url
+
+ACTIVATION_CODE_LIFETIME = timedelta(hours=24)
+
+
+def _code_hash(code: str) -> str:
+    return hashlib.sha256(code.encode("utf-8")).hexdigest()
+
+
+def issue_activation_code(
+    db: Session,
+    member_code: str,
+    issuer: User,
+) -> MemberActivationCodeOut:
+    role = db.get(Role, issuer.role_id)
+    if not role or role.code not in {"BRANCH_MANAGER", "SUPER_ADMIN"}:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only a Branch Manager can issue activation codes")
+
+    application = (
+        db.query(MemberApplication)
+        .filter(MemberApplication.member_code == member_code.strip().upper())
+        .with_for_update()
+        .first()
+    )
+    if not application:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Member not found")
+    if application.application_status != "approved" or not application.member_code:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Activation codes can only be issued to approved members",
+        )
+
+    if role.code == "BRANCH_MANAGER":
+        branch = db.get(Office, issuer.office_id)
+        if (
+            not branch
+            or branch.office_type != "branch"
+            or branch.id != application.branch_office_id
+        ):
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                "You can issue activation codes only for members in your branch",
+            )
+
+    login = (
+        db.query(MemberLogin)
+        .filter(MemberLogin.member_application_id == application.id)
+        .with_for_update()
+        .first()
+    )
+    if login and (login.password_hash is not None or login.activated_at is not None):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "This member has already set up a login",
+        )
+
+    now = datetime.utcnow()
+    activation_code = secrets.token_urlsafe(18)
+    expires_at = now + ACTIVATION_CODE_LIFETIME
+    if login is None:
+        login = MemberLogin(member_application_id=application.id)
+        db.add(login)
+    login.activation_code_hash = _code_hash(activation_code)
+    login.activation_expires_at = expires_at
+    login.activation_issued_by_user_id = issuer.id
+    login.activation_issued_at = now
+
+    try:
+        db.commit()
+    except SQLAlchemyError as exc:
+        db.rollback()
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "Could not issue member activation code",
+        ) from exc
+
+    return MemberActivationCodeOut(
+        member_code=application.member_code,
+        activation_code=activation_code,
+        expires_at=expires_at.replace(tzinfo=timezone.utc),
+    )
+
+
+def set_member_password(
+    db: Session,
+    data: MemberPasswordSetup,
+) -> MemberPasswordSetupOut:
+    application = (
+        db.query(MemberApplication)
+        .filter(MemberApplication.member_code == data.member_code)
+        .first()
+    )
+    if (
+        not application
+        or application.application_status != "approved"
+        or not application.member_code
+    ):
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Invalid activation details or member is not eligible",
+        )
+
+    login = (
+        db.query(MemberLogin)
+        .filter(MemberLogin.member_application_id == application.id)
+        .with_for_update()
+        .first()
+    )
+    now = datetime.utcnow()
+    supplied_hash = _code_hash(data.activation_code)
+    if (
+        not login
+        or login.password_hash is not None
+        or login.activation_code_hash is None
+        or login.activation_expires_at is None
+        or login.activation_expires_at <= now
+        or not compare_digest(login.activation_code_hash, supplied_hash)
+    ):
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Invalid activation details or member is not eligible",
+        )
+
+    password_hash = hash_password(data.password)
+    try:
+        updated = (
+            db.query(MemberLogin)
+            .filter(
+                MemberLogin.id == login.id,
+                MemberLogin.password_hash.is_(None),
+                MemberLogin.activation_code_hash == supplied_hash,
+                MemberLogin.activation_expires_at > now,
+            )
+            .update(
+                {
+                    MemberLogin.password_hash: password_hash,
+                    MemberLogin.activation_code_hash: None,
+                    MemberLogin.activation_expires_at: None,
+                    MemberLogin.activated_at: now,
+                    MemberLogin.updated_at: now,
+                },
+                synchronize_session=False,
+            )
+        )
+        if updated != 1:
+            db.rollback()
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                "Invalid activation details or member is not eligible",
+            )
+        db.commit()
+    except SQLAlchemyError as exc:
+        db.rollback()
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "Could not set member password",
+        ) from exc
+
+    return MemberPasswordSetupOut(
+        message="Password set successfully. Sign in using your member code and password.",
+        member_code=application.member_code,
+    )
+
+
+def authenticate_member(
+    db: Session,
+    member_code: str,
+    password: str,
+) -> tuple[MemberLogin, MemberApplication] | None:
+    result = (
+        db.query(MemberLogin, MemberApplication)
+        .join(
+            MemberApplication,
+            MemberApplication.id == MemberLogin.member_application_id,
+        )
+        .filter(MemberApplication.member_code == member_code.strip().upper())
+        .first()
+    )
+    if not result:
+        return None
+
+    login, application = result
+    if (
+        application.application_status != "approved"
+        or login.password_hash is None
+        or login.activated_at is None
+        or not verify_password(password, login.password_hash)
+    ):
+        return None
+    return login, application
+
+
+def member_status_out(application: MemberApplication) -> MemberCurrentStatusOut:
+    if not application.member_code:
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "Approved member has no member code",
+        )
+    return MemberCurrentStatusOut(
+        member_code=application.member_code,
+        full_name=application.full_name,
+        phone=application.phone,
+        application_status=application.application_status,
+        payment_status=application.payment_status,
+        approved_at=application.approved_at,
+    )
+
+
+async def member_profile_out(
+    db: Session,
+    application: MemberApplication,
+) -> MemberProfileOut:
+    if not application.member_code:
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "Approved member has no member code",
+        )
+    aadhaar_number, pan_last4 = _pending_member_numbers(application)
+    shares = (
+        db.query(Share)
+        .filter(
+            Share.member_application_id == application.id,
+            Share.status == "APPROVED",
+        )
+        .order_by(Share.approved_at.desc(), Share.id.desc())
+        .all()
+    )
+    savings_rows = (
+        db.query(SavingsAccount, SavingsAccountApplication, SavingsScheme)
+        .join(
+            SavingsAccountApplication,
+            SavingsAccountApplication.id == SavingsAccount.application_id,
+        )
+        .join(SavingsScheme, SavingsScheme.id == SavingsAccount.scheme_id)
+        .filter(SavingsAccount.member_application_id == application.id)
+        .order_by(SavingsAccount.opened_at.desc(), SavingsAccount.id.desc())
+        .all()
+    )
+    return MemberProfileOut(
+        application_code=application.application_code,
+        member_code=application.member_code,
+        full_name=application.full_name,
+        date_of_birth=application.date_of_birth,
+        phone=application.phone,
+        email=application.email,
+        address=application.address,
+        referral_code=application.referral_code,
+        aadhaar_number=aadhaar_number,
+        aadhaar_last4=application.aadhaar_last4,
+        pan_last4=pan_last4,
+        aadhaar_front_url=await create_private_download_url(
+            application.aadhaar_front_key
+        ),
+        aadhaar_back_url=await create_private_download_url(
+            application.aadhaar_back_key
+        ),
+        nominee_name=application.nominee_name,
+        nominee_relationship=application.nominee_relationship,
+        nominee_phone=application.nominee_phone,
+        payment_method=application.payment_method,
+        payment_status=application.payment_status,
+        payment_transaction_id=application.payment_transaction_id,
+        payment_screenshot_url=(
+            await create_private_download_url(application.payment_proof_key)
+            if application.payment_proof_key
+            else None
+        ),
+        membership_fee=application.membership_fee,
+        total_shares=sum(share.number_of_shares for share in shares),
+        total_share_amount=sum(
+            (share.total_amount for share in shares),
+            Decimal("0.00"),
+        ),
+        shares=[
+            MemberShareOut(
+                share_number=share.share_number,
+                source_type=share.source_type,
+                number_of_shares=share.number_of_shares,
+                share_amount=share.share_amount,
+                total_amount=share.total_amount,
+                payment_method=share.payment_method,
+                transaction_id=share.transaction_id,
+                approved_at=share.approved_at,
+            )
+            for share in shares
+        ],
+        total_savings_balance=sum(
+            (account.balance for account, _, _ in savings_rows),
+            Decimal("0.00"),
+        ),
+        savings_accounts=[
+            MemberSavingsAccountOut(
+                application_code=savings_application.application_code,
+                scheme_code=scheme.code,
+                scheme_name=scheme.name,
+                account_number=account.account_number,
+                opening_deposit=savings_application.deposit_amount,
+                account_balance=account.balance,
+                application_status=savings_application.application_status,
+                opened_at=account.opened_at,
+            )
+            for account, savings_application, scheme in savings_rows
+        ],
+        application_status=application.application_status,
+        approved_at=application.approved_at,
+        created_at=application.created_at,
+    )

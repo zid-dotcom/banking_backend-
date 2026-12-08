@@ -6,14 +6,21 @@ from sqlalchemy.orm import Session
 from app.models.account_application import SavingsAccountApplication
 from app.models.member_application import MemberApplication
 from app.models.office import Office
+from app.models.share import Share
+from app.models.share_workflow import ShareWorkflowReview
 from app.models.savings_account import SavingsCashApplicationReview
 from app.models.user import User
+from app.schemas.share import ShareWorkflowOut
 from app.schemas.savings_cash_workflow import SavingsCashApplicationOut
 from app.schemas.staff_applications import StaffMemberApplicationOut
 from app.services import (
     member_registration_service,
     staff_workflow_history_service,
     savings_cash_workflow_service,
+    share_workflow_service,
+)
+from app.services.share_online_workflow_service import (
+    _online_stage as _online_share_stage,
 )
 from app.services.registration_share_service import registration_share_details
 
@@ -151,6 +158,114 @@ def _member_application_outputs(
             )
         )
     return results
+
+
+def _share_application_outputs(
+    db: Session,
+    shares: list[Share],
+) -> list[ShareWorkflowOut]:
+    share_ids = [share.id for share in shares]
+    reviews = (
+        db.query(ShareWorkflowReview)
+        .filter(ShareWorkflowReview.share_id.in_(share_ids))
+        .order_by(ShareWorkflowReview.id)
+        .all()
+        if share_ids
+        else []
+    )
+    reviews_by_share: dict[int, list[ShareWorkflowReview]] = {}
+    for review in reviews:
+        reviews_by_share.setdefault(review.share_id, []).append(review)
+
+    results = []
+    for share in shares:
+        share_reviews = reviews_by_share.get(share.id, [])
+        result = share_workflow_service._share_out(db, share, share_reviews)
+        if share.payment_method == "ONLINE":
+            result = result.model_copy(
+                update={
+                    "workflow_stage": _online_share_stage(share, share_reviews),
+                }
+            )
+        results.append(result)
+    return results
+
+
+def _my_share_applications(
+    db: Session,
+    staff: User,
+    share_status: str,
+    limit: int,
+    offset: int,
+    from_date: date | None,
+    to_date: date | None,
+    all_dates: bool,
+) -> list[ShareWorkflowOut]:
+    start_at, end_at = _application_date_bounds(
+        from_date,
+        to_date,
+        all_dates,
+    )
+    query = db.query(Share).filter(
+        Share.submitted_by == staff.id,
+        Share.source_type == "purchase",
+        Share.status == share_status,
+    )
+    if start_at is not None and end_at is not None:
+        query = query.filter(
+            Share.created_at >= start_at,
+            Share.created_at < end_at,
+        )
+    shares = (
+        query
+        .order_by(Share.created_at.desc(), Share.id.desc())
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+    return _share_application_outputs(db, shares)
+
+
+def list_my_pending_share_applications(
+    db: Session,
+    staff: User,
+    limit: int = 100,
+    offset: int = 0,
+    from_date: date | None = None,
+    to_date: date | None = None,
+    all_dates: bool = False,
+) -> list[ShareWorkflowOut]:
+    return _my_share_applications(
+        db,
+        staff,
+        "PENDING",
+        limit,
+        offset,
+        from_date,
+        to_date,
+        all_dates,
+    )
+
+
+def list_my_approved_share_applications(
+    db: Session,
+    staff: User,
+    limit: int = 100,
+    offset: int = 0,
+    from_date: date | None = None,
+    to_date: date | None = None,
+    all_dates: bool = False,
+) -> list[ShareWorkflowOut]:
+    return _my_share_applications(
+        db,
+        staff,
+        "APPROVED",
+        limit,
+        offset,
+        from_date,
+        to_date,
+        all_dates,
+    )
 
 
 def _district_branch_id(
