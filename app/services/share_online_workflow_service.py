@@ -217,9 +217,20 @@ async def list_accountant_pending_online_shares(
         _online_purchases(db, branch_id=branch.id),
         {
             "online_accountant_pending",
-            "online_accountant_forward_manager",
             "online_accountant_after_district",
         },
+    )
+
+
+async def list_accountant_pending_manager_forward_online_shares(
+    db: Session,
+    accountant: User,
+) -> list[ShareOnlineWorkflowOut]:
+    branch = _branch_for_staff(db, accountant, "BRANCH_ACCOUNTANT")
+    return await _list_by_stage(
+        db,
+        _online_purchases(db, branch_id=branch.id),
+        {"online_accountant_forward_manager"},
     )
 
 
