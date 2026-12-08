@@ -25,6 +25,7 @@ from app.routers import (
     shares, 
     shares_online_flow,
     staff_applications,
+    super_admin_directory,
 )
 
 tags_metadata = [
@@ -69,6 +70,13 @@ tags_metadata = [
     {"name": "Super Admin Member Registration Settings", "description": "Configure membership fees and payment QR images. SUPER_ADMIN only."},
     {"name": "Member Registration - Shared Staff APIs"},
     {"name": "Approved Member Directory APIs"},
+    {
+        "name": "Super Admin Member Directory APIs",
+        "description": (
+            "Search approved members and view their details, approved Savings "
+            "accounts, and approved shares with branch filters and pagination."
+        ),
+    },
     {"name": "Staff - Referral APIs"},
     {
         "name": "Staff - My Applications APIs",
@@ -140,6 +148,7 @@ app.include_router(share_setting.router)
 app.include_router(shares.router)
 app.include_router(shares_online_flow.router)
 app.include_router(staff_applications.router)
+app.include_router(super_admin_directory.router)
 app.include_router(staff_activity_history.router)
 
 

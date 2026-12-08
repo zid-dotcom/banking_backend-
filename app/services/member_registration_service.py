@@ -978,6 +978,7 @@ async def list_approved_member_applications(
     db: Session,
     user: User,
     branch_code: str | None = None,
+    member_code: str | None = None,
 ) -> list[ApprovedMemberOut]:
     role = db.get(Role, user.role_id)
     if not role:
@@ -991,6 +992,14 @@ async def list_approved_member_applications(
             Office.office_type == "branch",
         )
     )
+    if member_code is not None:
+        normalized_member_code = member_code.strip().upper()
+        if not normalized_member_code:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "member_code cannot be blank",
+            )
+        query = query.filter(MemberApplication.member_code == normalized_member_code)
     scope_office = None
     scope_type = None
     full_details = role.code == "SUPER_ADMIN"
