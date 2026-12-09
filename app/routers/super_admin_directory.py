@@ -9,6 +9,8 @@ from app.models.user import User
 from app.schemas.super_admin_directory import (
     PaginatedResponse,
     SuperAdminApprovedMemberDetailOut,
+    SuperAdminApprovedMemberReferralOut,
+    SuperAdminApprovedMemberReferralUpdate,
     SuperAdminApprovedMemberSummaryOut,
     SuperAdminApprovedSavingsOut,
     SuperAdminApprovedShareOut,
@@ -61,6 +63,29 @@ async def get_super_admin_approved_member(
         db,
         super_admin,
         member_code,
+    )
+
+
+@router.patch(
+    "/super-admin/member-registration/applications/approved/{member_code}/referral-code",
+    response_model=SuperAdminApprovedMemberReferralOut,
+    tags=["Super Admin Member Directory APIs"],
+    summary="Change an approved member's referral attribution",
+    description=(
+        "Set the member's current referring staff code, or send null to clear it. "
+        "The original staff member who submitted the registration remains unchanged."
+    ),
+)
+def update_super_admin_approved_member_referral(
+    member_code: Annotated[str, Path(min_length=1, max_length=40)],
+    data: SuperAdminApprovedMemberReferralUpdate,
+    db: Session = Depends(get_db),
+    super_admin: User = Depends(require_roles("SUPER_ADMIN")),
+):
+    return super_admin_directory_service.update_approved_member_referral(
+        db,
+        member_code,
+        data.referral_code,
     )
 
 

@@ -1077,6 +1077,11 @@ async def list_approved_member_applications(
         branch = db.get(Office, application.branch_office_id)
         district = db.get(Office, branch.district_id) if branch.district_id else None
         state = db.get(Office, branch.state_id) if branch.state_id else None
+        referred_by = (
+            db.get(User, application.referred_by_user_id)
+            if application.referred_by_user_id
+            else None
+        )
         registered_by = None
         if application.registered_by_name:
             registered_by = RegisteredByOut(
@@ -1104,6 +1109,8 @@ async def list_approved_member_applications(
             membership_fee=application.membership_fee,
             **_registration_share_response_fields(db, application),
             registered_by=registered_by,
+            referral_code=application.referral_code,
+            referral_person_name=referred_by.full_name if referred_by else None,
             approved_at=application.approved_at,
             created_at=application.created_at,
             approved_by_name=final_approver.name if final_approver else None,
@@ -1112,11 +1119,6 @@ async def list_approved_member_applications(
         )
 
         if full_details:
-            referred_by = (
-                db.get(User, application.referred_by_user_id)
-                if application.referred_by_user_id
-                else None
-            )
             member = member.model_copy(
                 update={
                     "date_of_birth": application.date_of_birth,
@@ -1138,8 +1140,6 @@ async def list_approved_member_applications(
                     "nominee_name": application.nominee_name,
                     "nominee_relationship": application.nominee_relationship,
                     "nominee_phone": application.nominee_phone,
-                    "referral_code": application.referral_code,
-                    "referral_person_name": referred_by.full_name if referred_by else None,
                 }
             )
         result.append(member)

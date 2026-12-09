@@ -4,7 +4,7 @@ from typing import Generic, TypeVar
 
 from pydantic import BaseModel, Field
 
-from app.schemas.member_registration import ApprovedMemberOut
+from app.schemas.member_registration import ApprovedMemberOut, RegisteredByOut
 
 T = TypeVar("T")
 
@@ -23,11 +23,34 @@ class SuperAdminApprovedMemberSummaryOut(BaseModel):
     phone: str
     branch_code: str
     branch_name: str
+    registered_by: RegisteredByOut | None = None
+    referral_code: str | None = Field(
+        default=None,
+        description="Current staff referral code attributed to this member.",
+    )
+    referral_person_name: str | None = None
     payment_method: str
     payment_status: str
     application_status: str
     approved_at: datetime | None
     created_at: datetime
+
+
+class SuperAdminApprovedMemberReferralUpdate(BaseModel):
+    referral_code: str | None = Field(
+        ...,
+        min_length=4,
+        max_length=20,
+        pattern=r"^[A-Za-z0-9-]+$",
+        description="Set a staff referral code, or null to remove the attribution.",
+    )
+
+
+class SuperAdminApprovedMemberReferralOut(BaseModel):
+    member_code: str
+    member_name: str
+    referral_code: str | None
+    referral_person_name: str | None
 
 
 class SuperAdminApprovedSavingsOut(BaseModel):

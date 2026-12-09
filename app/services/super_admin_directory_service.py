@@ -1,9 +1,12 @@
+import logging
 from decimal import Decimal
 
 from fastapi import HTTPException, status
 from sqlalchemy import or_
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.core.access import is_office_active
 from app.models.account_application import SavingsAccountApplication
 from app.models.member_application import MemberApplication
 from app.models.office import Office
@@ -14,11 +17,15 @@ from app.models.user import User
 from app.schemas.super_admin_directory import (
     PaginatedResponse,
     SuperAdminApprovedMemberDetailOut,
+    SuperAdminApprovedMemberReferralOut,
     SuperAdminApprovedMemberSummaryOut,
     SuperAdminApprovedSavingsOut,
     SuperAdminApprovedShareOut,
 )
+from app.schemas.member_registration import RegisteredByOut
 from app.services import member_registration_service
+
+logger = logging.getLogger(__name__)
 
 
 def _branch_id(db: Session, branch_code: str | None) -> int | None:
@@ -70,8 +77,9 @@ def list_approved_member_summaries(
     branch_id = _branch_id(db, branch_code)
     pattern = _search_pattern(search)
     query = (
-        db.query(MemberApplication, Office)
+        db.query(MemberApplication, Office, User)
         .join(Office, Office.id == MemberApplication.branch_office_id)
+        .outerjoin(User, User.id == MemberApplication.referred_by_user_id)
         .filter(
             MemberApplication.application_status == "approved",
             Office.office_type == "branch",
@@ -86,6 +94,11 @@ def list_approved_member_summaries(
                 MemberApplication.member_code.ilike(pattern, escape="\\"),
                 MemberApplication.full_name.ilike(pattern, escape="\\"),
                 MemberApplication.phone.ilike(pattern, escape="\\"),
+                MemberApplication.referral_code.ilike(pattern, escape="\\"),
+                MemberApplication.registered_by_referral_code.ilike(
+                    pattern,
+                    escape="\\",
+                ),
             )
         )
 
@@ -108,17 +121,94 @@ def list_approved_member_summaries(
                 phone=application.phone,
                 branch_code=branch.code,
                 branch_name=branch.name,
+                registered_by=(
+                    RegisteredByOut(
+                        referral_code=application.registered_by_referral_code,
+                        staff_code=application.registered_by_staff_code or "",
+                        name=application.registered_by_name,
+                        role=application.registered_by_role or "",
+                    )
+                    if application.registered_by_name
+                    else None
+                ),
+                referral_code=application.referral_code,
+                referral_person_name=referrer.full_name if referrer else None,
                 payment_method=application.payment_method,
                 payment_status=application.payment_status,
                 application_status=application.application_status,
                 approved_at=application.approved_at,
                 created_at=application.created_at,
             )
-            for application, branch in rows
+            for application, branch, referrer in rows
         ],
         total=total,
         limit=limit,
         offset=offset,
+    )
+
+
+def update_approved_member_referral(
+    db: Session,
+    member_code: str,
+    referral_code: str | None,
+) -> SuperAdminApprovedMemberReferralOut:
+    normalized_member_code = member_code.strip().upper()
+    if not normalized_member_code:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "member_code cannot be blank",
+        )
+    application = (
+        db.query(MemberApplication)
+        .filter(
+            MemberApplication.member_code == normalized_member_code,
+            MemberApplication.application_status == "approved",
+        )
+        .with_for_update()
+        .first()
+    )
+    if application is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Approved member not found")
+
+    referrer = None
+    if referral_code is not None:
+        normalized_referral_code = referral_code.strip().upper()
+        if not normalized_referral_code:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "referral_code cannot be blank; send null to clear it",
+            )
+        referrer = (
+            db.query(User)
+            .filter(
+                User.referral_code == normalized_referral_code,
+                User.is_active.is_(True),
+            )
+            .first()
+        )
+        if referrer is None or not is_office_active(db, referrer.office_id):
+            raise HTTPException(
+                status.HTTP_404_NOT_FOUND,
+                "Active staff referral code not found",
+            )
+
+    application.referral_code = referrer.referral_code if referrer else None
+    application.referred_by_user_id = referrer.id if referrer else None
+    try:
+        db.commit()
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.exception("Could not update approved member referral attribution")
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "Could not update approved member referral attribution",
+        ) from exc
+
+    return SuperAdminApprovedMemberReferralOut(
+        member_code=application.member_code or normalized_member_code,
+        member_name=application.full_name,
+        referral_code=application.referral_code,
+        referral_person_name=referrer.full_name if referrer else None,
     )
 
 
