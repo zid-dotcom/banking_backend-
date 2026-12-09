@@ -9,10 +9,14 @@ _PRODUCT_TYPE_PATTERN = r"^[a-z][a-z0-9_]{1,29}$"
 class AccountProductTypeCreate(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    product_type: str = Field(
-        min_length=2,
+    product_type: str | None = Field(
+        default=None,
         max_length=30,
+        min_length=2,
         pattern=_PRODUCT_TYPE_PATTERN,
+        description=(
+            "Optional internal code. When omitted, it is generated from display_name."
+        ),
     )
     display_name: str = Field(min_length=2, max_length=100)
 

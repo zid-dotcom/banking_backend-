@@ -23,7 +23,9 @@ router = APIRouter()
     summary="Create an account product type",
     description=(
         "**Allowed role:** SUPER_ADMIN. New product types are available in the "
-        "bank-code configuration dropdown. Existing account-opening flows are unchanged."
+        "bank-code configuration dropdown. `product_type` is optional and is "
+        "generated from `display_name` when omitted. Existing account-opening "
+        "flows are unchanged."
     ),
 )
 def superadmin_create_account_product_type(

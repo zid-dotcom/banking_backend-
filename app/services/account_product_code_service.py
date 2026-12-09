@@ -1,4 +1,5 @@
 import logging
+import re
 
 from fastapi import HTTPException, status
 from sqlalchemy.exc import IntegrityError
@@ -43,18 +44,34 @@ def create_account_product_type(
     data: AccountProductTypeCreate,
     created_by: User,
 ) -> AccountProductTypeOut:
+    product_type_code = data.product_type
+    if product_type_code is None:
+        product_type_code = re.sub(
+            r"[^a-z0-9]+",
+            "_",
+            data.display_name.lower(),
+        ).strip("_")
+        if product_type_code and product_type_code[0].isdigit():
+            product_type_code = f"product_{product_type_code}"
+        if not re.fullmatch(r"[a-z][a-z0-9_]{1,29}", product_type_code):
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "Could not generate a valid product type code from display_name; "
+                "provide product_type explicitly",
+            )
+
     if (
         db.query(AccountProductType.id)
-        .filter(AccountProductType.product_type == data.product_type)
+        .filter(AccountProductType.product_type == product_type_code)
         .first()
     ):
         raise HTTPException(
             status.HTTP_409_CONFLICT,
-            f"Product type {data.product_type} already exists",
+            f"Product type {product_type_code} already exists",
         )
 
     product_type = AccountProductType(
-        product_type=data.product_type,
+        product_type=product_type_code,
         display_name=data.display_name,
         created_by=created_by.id,
     )
