@@ -4,11 +4,13 @@ from fastapi import HTTPException, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models.account_product_code import AccountProductCode
+from app.models.account_product_code import AccountProductCode, AccountProductType
 from app.models.user import User
 from app.schemas.account_product_code import (
     AccountProductCodeCreate,
     AccountProductCodeOut,
+    AccountProductTypeCreate,
+    AccountProductTypeOut,
 )
 
 logger = logging.getLogger(__name__)
@@ -24,11 +26,76 @@ def _to_out(code: AccountProductCode) -> AccountProductCodeOut:
     )
 
 
+def _product_type_to_out(
+    product_type: AccountProductType,
+) -> AccountProductTypeOut:
+    return AccountProductTypeOut(
+        id=product_type.id,
+        product_type=product_type.product_type,
+        display_name=product_type.display_name,
+        created_by=product_type.created_by,
+        created_at=product_type.created_at,
+    )
+
+
+def create_account_product_type(
+    db: Session,
+    data: AccountProductTypeCreate,
+    created_by: User,
+) -> AccountProductTypeOut:
+    if (
+        db.query(AccountProductType.id)
+        .filter(AccountProductType.product_type == data.product_type)
+        .first()
+    ):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"Product type {data.product_type} already exists",
+        )
+
+    product_type = AccountProductType(
+        product_type=data.product_type,
+        display_name=data.display_name,
+        created_by=created_by.id,
+    )
+    db.add(product_type)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Product type was created concurrently; reload and retry",
+        ) from exc
+    db.refresh(product_type)
+    return _product_type_to_out(product_type)
+
+
+def list_account_product_types(db: Session) -> list[AccountProductTypeOut]:
+    product_types = (
+        db.query(AccountProductType)
+        .order_by(AccountProductType.id)
+        .all()
+    )
+    return [_product_type_to_out(product_type) for product_type in product_types]
+
+
 def create_account_product_code(
     db: Session,
     data: AccountProductCodeCreate,
     created_by: User,
 ) -> AccountProductCodeOut:
+    if (
+        db.query(AccountProductType.id)
+        .filter(AccountProductType.product_type == data.product_type)
+        .first()
+        is None
+    ):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "Unknown product type; load the available account product types and retry",
+        )
+
     if (
         db.query(AccountProductCode.id)
         .filter(AccountProductCode.product_type == data.product_type)

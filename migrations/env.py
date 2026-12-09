@@ -6,7 +6,10 @@ from sqlalchemy import pool
 from alembic import context
 from app.core.config import DATABASE_URL
 from app.core.database import Base
-from app.models.account_product_code import AccountProductCode  # noqa: F401
+from app.models.account_product_code import (  # noqa: F401
+    AccountProductCode,
+    AccountProductType,
+)
 from app.models.cost_centre import CostCentre  # noqa: F401
 from app.models.account_application import (  # noqa: F401
     FixedDepositAccountApplication,
