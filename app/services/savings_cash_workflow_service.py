@@ -613,6 +613,36 @@ async def list_manager_approved_savings_applications(
     ]
 
 
+async def list_accountant_approved_savings_applications(
+    db: Session,
+    accountant: User,
+) -> list[SavingsCashApplicationOut]:
+    branch = _branch_for_staff(db, accountant, "BRANCH_ACCOUNTANT")
+    applications = (
+        db.query(SavingsAccountApplication)
+        .filter(
+            SavingsAccountApplication.branch_office_id == branch.id,
+            SavingsAccountApplication.application_status == "approved",
+        )
+        .order_by(SavingsAccountApplication.created_at.desc())
+        .all()
+    )
+    reviews_by_application = _reviews_by_application(
+        db,
+        [application.id for application in applications],
+    )
+    actor_cache: dict[int, SavingsCashActorOut] = {}
+    return [
+        await _application_out(
+            db,
+            application,
+            reviews_by_application.get(application.id, []),
+            actor_cache,
+        )
+        for application in applications
+    ]
+
+
 async def list_manager_approved_online_savings_applications(
     db: Session,
     manager: User,

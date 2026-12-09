@@ -96,6 +96,13 @@ tags_metadata = [
         ),
     },
     {"name": "Branch Accountant - Payment Review APIs"},
+    {
+        "name": "Branch Approved Shares APIs",
+        "description": (
+            "View approved share purchases and registration shares for the "
+            "current branch, including share-count and value totals."
+        ),
+    },
     {"name": "District Accountant - Online Payment APIs"},
     {"name": "Cashier - Cash Receipt APIs"},
     {"name": "Branch Manager - Final Approval APIs"},

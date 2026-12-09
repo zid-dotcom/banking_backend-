@@ -1,6 +1,7 @@
 from datetime import date, datetime
 
 from fastapi import HTTPException, status
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models.account_application import SavingsAccountApplication
@@ -12,7 +13,11 @@ from app.models.savings_account import SavingsCashApplicationReview
 from app.models.user import User
 from app.schemas.share import ShareWorkflowOut
 from app.schemas.savings_cash_workflow import SavingsCashApplicationOut
-from app.schemas.staff_applications import StaffMemberApplicationOut
+from app.schemas.staff_applications import (
+    ApprovedSharesListOut,
+    StaffMemberApplicationOut,
+)
+from app.schemas.super_admin_directory import SuperAdminApprovedShareOut
 from app.services import (
     member_registration_service,
     staff_workflow_history_service,
@@ -329,6 +334,93 @@ def list_district_approved_member_applications(
         .all()
     )
     return _member_application_outputs(db, applications)
+
+
+def _approved_shares_query(db: Session):
+    return (
+        db.query(Share, MemberApplication, Office)
+        .join(MemberApplication, MemberApplication.id == Share.member_application_id)
+        .join(Office, Office.id == MemberApplication.branch_office_id)
+        .filter(
+            Share.status == "APPROVED",
+            Office.office_type == "branch",
+        )
+    )
+
+
+def _approved_shares_result(
+    query,
+    limit: int,
+    offset: int,
+) -> ApprovedSharesListOut:
+    total, total_share_count, total_share_amount = query.with_entities(
+        func.count(Share.id),
+        func.coalesce(func.sum(Share.number_of_shares), 0),
+        func.coalesce(func.sum(Share.total_amount), 0),
+    ).one()
+    rows = (
+        query.order_by(Share.approved_at.desc(), Share.id.desc())
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+    return ApprovedSharesListOut(
+        items=[
+            SuperAdminApprovedShareOut(
+                share_number=share.share_number,
+                source_type=share.source_type,
+                member_code=share.member_code or member.member_code,
+                member_name=member.full_name,
+                branch_code=branch.code,
+                branch_name=branch.name,
+                number_of_shares=share.number_of_shares,
+                share_amount=share.share_amount,
+                total_amount=share.total_amount,
+                payment_method=share.payment_method,
+                transaction_id=share.transaction_id,
+                approved_at=share.approved_at,
+                submitted_at=share.submitted_at,
+            )
+            for share, member, branch in rows
+        ],
+        total=total,
+        total_share_count=total_share_count,
+        total_share_amount=total_share_amount,
+        limit=limit,
+        offset=offset,
+    )
+
+
+def list_branch_approved_shares(
+    db: Session,
+    staff: User,
+    role_code: str,
+    limit: int = 100,
+    offset: int = 0,
+) -> ApprovedSharesListOut:
+    branch = share_workflow_service._branch_for_staff(db, staff, role_code)
+    query = _approved_shares_query(db).filter(
+        MemberApplication.branch_office_id == branch.id
+    )
+    return _approved_shares_result(query, limit, offset)
+
+
+def list_district_approved_shares(
+    db: Session,
+    district_accountant: User,
+    limit: int = 100,
+    offset: int = 0,
+    branch_code: str | None = None,
+) -> ApprovedSharesListOut:
+    district = savings_cash_workflow_service._district_for_staff(
+        db,
+        district_accountant,
+    )
+    branch_id = _district_branch_id(db, district, branch_code)
+    query = _approved_shares_query(db).filter(Office.district_id == district.id)
+    if branch_id is not None:
+        query = query.filter(MemberApplication.branch_office_id == branch_id)
+    return _approved_shares_result(query, limit, offset)
 
 
 async def _my_savings_applications(

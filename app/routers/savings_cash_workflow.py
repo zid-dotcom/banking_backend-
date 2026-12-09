@@ -145,6 +145,23 @@ async def list_accountant_pending_savings_cash_applications(
     )
 
 
+@router.get(
+    "/accountant/savings-account-applications/approved",
+    response_model=list[SavingsCashApplicationOut],
+    tags=["Branch Accountant Account Application APIs"],
+    summary="List approved Savings applications in your branch",
+    description="Includes approved applications paid by cash or online.",
+)
+async def list_accountant_approved_savings_applications(
+    db: Session = Depends(get_db),
+    accountant: User = Depends(require_roles("BRANCH_ACCOUNTANT")),
+):
+    return await savings_cash_workflow_service.list_accountant_approved_savings_applications(
+        db,
+        accountant,
+    )
+
+
 @router.patch(
     "/accountant/savings-account-applications/{application_code}/cash-approval",
     response_model=SavingsCashApplicationOut,

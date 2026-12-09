@@ -3,11 +3,21 @@ from decimal import Decimal
 
 from pydantic import BaseModel
 
+from app.schemas.super_admin_directory import SuperAdminApprovedShareOut
 from app.schemas.member_registration import (
     InitialRegistrationSharesOut,
     MemberRegistrationWorkflowAuditOut,
     WorkflowActorOut,
 )
+
+
+class ApprovedSharesListOut(BaseModel):
+    items: list[SuperAdminApprovedShareOut]
+    total: int
+    total_share_count: int
+    total_share_amount: Decimal
+    limit: int
+    offset: int
 
 
 class StaffMemberApplicationOut(BaseModel):
