@@ -10,6 +10,7 @@ from app.routers import (
     deposit_schemes,
     employees,
     investment_schemes,
+    investment_enrollments,
     loan_schemes,
     member_auth,
     member_registration,
@@ -48,6 +49,10 @@ tags_metadata = [
     {"name": "Super Admin Savings Scheme APIs", "description": "Configure flexible-deposit savings schemes. SUPER_ADMIN only."},
     {"name": "Super Admin Account Number Settings", "description": "Configure immutable product bank codes used in account numbers. SUPER_ADMIN only."},
     {"name": "Staff Scheme APIs", "description": "View savings, loan, fixed-deposit, and investment schemes. Any authenticated user."},
+    {"name": "Staff Investment Enrollment APIs", "description": "Submit member enrollments into active investment schemes using cash."},
+    {"name": "Cashier Investment Enrollment APIs", "description": "Record cash receipt for investment enrollments."},
+    {"name": "Branch Accountant Investment Enrollment APIs", "description": "Verify cash for investment enrollments."},
+    {"name": "Branch Manager Investment Enrollment APIs", "description": "Approve and activate investment enrollments."},
     {"name": "Staff Account Application APIs", "description": "Submit savings and fixed-deposit account applications. Requires an authenticated user assigned to the member's branch."},
     {"name": "Cashier Account Application APIs", "description": "Cash receipt queues and history of cash member-registration and Savings actions performed by the Cashier."},
     {"name": "Branch Accountant Account Application APIs", "description": "Cash and online Savings reviews, forwarding, and member-registration/Savings actions performed by the Branch Accountant."},
@@ -144,6 +149,7 @@ app.include_router(offices.router)
 app.include_router(cost_centres.router)
 app.include_router(loan_schemes.router)
 app.include_router(investment_schemes.router)
+app.include_router(investment_enrollments.router)
 app.include_router(deposit_schemes.router)
 app.include_router(savings_schemes.router)
 app.include_router(staff_schemes.router)

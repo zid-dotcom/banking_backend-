@@ -56,8 +56,14 @@ def create_investment_scheme(
     return _to_out(scheme)
 
 
-def list_investment_schemes(db: Session) -> list[InvestmentSchemeOut]:
-    schemes = db.query(InvestmentScheme).order_by(InvestmentScheme.id).all()
+def list_investment_schemes(
+    db: Session,
+    active_only: bool = False,
+) -> list[InvestmentSchemeOut]:
+    query = db.query(InvestmentScheme)
+    if active_only:
+        query = query.filter(InvestmentScheme.status == "active")
+    schemes = query.order_by(InvestmentScheme.id).all()
     return [_to_out(scheme) for scheme in schemes]
 
 

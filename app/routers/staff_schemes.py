@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -59,7 +59,11 @@ def list_staff_fd_schemes(
     tags=["Staff Scheme APIs"],
 )
 def list_staff_investment_schemes(
+    active_only: bool = Query(
+        default=False,
+        description="Set true to return only schemes available for new enrollments.",
+    ),
     db: Session = Depends(get_db),
     _=Depends(get_current_user),
 ):
-    return investment_scheme_service.list_investment_schemes(db)
+    return investment_scheme_service.list_investment_schemes(db, active_only)

@@ -282,7 +282,7 @@ async def list_manager_approved_online_savings_applications(
 @router.get(
     "/cashier/workflow-history",
     response_model=list[CashWorkflowHistoryOut],
-    description="Returns cash member registrations, Savings applications, and share purchases on which this Cashier acted. Filter by application_type and action date in Asia/Kolkata.",
+    description="Returns cash member registrations, Savings applications, share purchases, and investment enrollments on which this Cashier acted. Filter by application_type and action date in Asia/Kolkata.",
     tags=["Cashier Account Application APIs"],
 )
 def list_cashier_workflow_history(
@@ -290,7 +290,7 @@ def list_cashier_workflow_history(
     offset: Annotated[int, Query(ge=0)] = 0,
     application_type: Annotated[
         CashWorkflowApplicationType | None,
-        Query(description="Optional filter: member_registration, savings, or shares"),
+        Query(description="Optional filter: member_registration, savings, shares, or investment"),
     ] = None,
     from_date: Annotated[
         date | None,
@@ -323,7 +323,7 @@ def list_cashier_workflow_history(
 @router.get(
     "/accountant/workflow-history",
     response_model=list[CashWorkflowHistoryOut],
-    description="Returns member registrations, Savings applications, and share purchases on which this Branch Accountant acted. Filter by application_type and action date in Asia/Kolkata.",
+    description="Returns member registrations, Savings applications, share purchases, and investment enrollments on which this Branch Accountant acted. Filter by application_type and action date in Asia/Kolkata.",
     tags=["Branch Accountant Account Application APIs"],
 )
 def list_accountant_workflow_history(
@@ -331,7 +331,7 @@ def list_accountant_workflow_history(
     offset: Annotated[int, Query(ge=0)] = 0,
     application_type: Annotated[
         CashWorkflowApplicationType | None,
-        Query(description="Optional filter: member_registration, savings, or shares"),
+        Query(description="Optional filter: member_registration, savings, shares, or investment"),
     ] = None,
     from_date: Annotated[
         date | None,
@@ -414,7 +414,7 @@ def list_district_accountant_workflow_history(
 @router.get(
     "/branch-manager/workflow-history",
     response_model=list[CashWorkflowHistoryOut],
-    description="Returns member registrations, Savings applications, and share purchases on which this Branch Manager acted. Filter by application_type and action date in Asia/Kolkata.",
+    description="Returns member registrations, Savings applications, share purchases, and investment enrollments on which this Branch Manager acted. Filter by application_type and action date in Asia/Kolkata.",
     tags=["Branch Manager Account Application APIs"],
 )
 def list_manager_workflow_history(
@@ -422,7 +422,7 @@ def list_manager_workflow_history(
     offset: Annotated[int, Query(ge=0)] = 0,
     application_type: Annotated[
         CashWorkflowApplicationType | None,
-        Query(description="Optional filter: member_registration, savings, or shares"),
+        Query(description="Optional filter: member_registration, savings, shares, or investment"),
     ] = None,
     from_date: Annotated[
         date | None,

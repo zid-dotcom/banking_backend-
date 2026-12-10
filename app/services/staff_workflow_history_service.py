@@ -8,6 +8,11 @@ from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 
 from app.models.account_application import SavingsAccountApplication
+from app.models.investment_enrollment import (
+    InvestmentEnrollment,
+    InvestmentEnrollmentReview,
+)
+from app.models.investment_scheme import InvestmentScheme
 from app.models.member_application import MemberApplication
 from app.models.office import Office
 from app.models.share import Share
@@ -36,6 +41,9 @@ from app.services.share_online_workflow_service import (
     _online_stage as _online_share_stage,
 )
 from app.services.share_workflow_service import _workflow_stage as _cash_share_stage
+from app.services.investment_enrollment_service import (
+    _workflow_stage as _investment_enrollment_stage,
+)
 
 _BUSINESS_TIMEZONE = ZoneInfo("Asia/Kolkata")
 
@@ -225,8 +233,10 @@ def _workflow_history_records(
     member_applications: list[MemberApplication],
     savings_applications: list[SavingsAccountApplication],
     share_applications: list[Share],
+    investment_enrollments: list[InvestmentEnrollment],
     activity_at_by_key: dict[tuple[str, int], datetime],
     share_activity_at_by_id: dict[int, datetime],
+    investment_activity_at_by_id: dict[int, datetime],
     limit: int = 100,
     offset: int = 0,
 ) -> list[CashWorkflowHistoryOut]:
@@ -396,6 +406,81 @@ def _workflow_history_records(
                     for review in share_reviews_for_record
                 ],
                 created_at=share.created_at,
+            )
+        )
+
+    investment_ids = [enrollment.id for enrollment in investment_enrollments]
+    investment_reviews = (
+        db.query(InvestmentEnrollmentReview)
+        .filter(InvestmentEnrollmentReview.enrollment_id.in_(investment_ids))
+        .order_by(InvestmentEnrollmentReview.id)
+        .all()
+        if investment_ids
+        else []
+    )
+    reviews_by_enrollment: dict[int, list[InvestmentEnrollmentReview]] = {}
+    for review in investment_reviews:
+        reviews_by_enrollment.setdefault(review.enrollment_id, []).append(review)
+
+    for enrollment in investment_enrollments:
+        member = db.get(MemberApplication, enrollment.member_application_id)
+        scheme = db.get(InvestmentScheme, enrollment.scheme_id)
+        branch = db.get(Office, enrollment.branch_office_id)
+        if not member or not branch or not scheme:
+            raise HTTPException(
+                status.HTTP_500_INTERNAL_SERVER_ERROR,
+                "Investment history references a missing member, scheme, or branch",
+            )
+        enrollment_reviews = reviews_by_enrollment.get(enrollment.id, [])
+        latest_payment_review = next(
+            (
+                review
+                for review in reversed(enrollment_reviews)
+                if review.stage in {"cashier", "accountant"}
+            ),
+            None,
+        )
+        history.append(
+            CashWorkflowHistoryOut(
+                application_type="investment",
+                application_code=enrollment.application_code,
+                branch_code=branch.code,
+                branch_name=branch.name,
+                activity_at=investment_activity_at_by_id[enrollment.id],
+                member_code=member.member_code,
+                member_name=member.full_name,
+                payment_method=enrollment.payment_method,
+                amount=enrollment.installment_amount,
+                amount_type="investment_installment",
+                payment_status=(
+                    latest_payment_review.decision
+                    if latest_payment_review
+                    else None
+                ),
+                application_status=enrollment.application_status,
+                workflow_stage=_investment_enrollment_stage(
+                    enrollment,
+                    enrollment_reviews,
+                ),
+                submitted_by=_actor_out(db, enrollment.submitted_by, actor_cache),
+                workflow_audit=[
+                    SavingsCashReviewOut(
+                        stage=review.stage,
+                        decision=review.decision,
+                        reviewed_by=_actor_out(
+                            db,
+                            review.reviewed_by_user_id,
+                            actor_cache,
+                        ),
+                        reviewed_at=review.reviewed_at,
+                        note=review.note,
+                    )
+                    for review in enrollment_reviews
+                ],
+                scheme_code=scheme.code,
+                scheme_name=scheme.name,
+                payment_frequency=enrollment.payment_frequency,
+                created_at=enrollment.created_at,
             )
         )
 
@@ -617,6 +702,59 @@ def list_branch_cash_workflow_history(
         if share_activity_at_by_id
         else []
     )
+    investment_stages = {
+        "CASHIER": ("cashier",),
+        "BRANCH_ACCOUNTANT": ("accountant",),
+        "BRANCH_MANAGER": ("manager",),
+    }.get(role_code)
+    if investment_stages is None:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            f"Role {role_code} cannot access investment enrollment history",
+        )
+    investment_activity_at_by_id = {}
+    if application_type in (None, "investment"):
+        investment_activity_query = (
+            db.query(
+                InvestmentEnrollmentReview.enrollment_id,
+                func.max(InvestmentEnrollmentReview.reviewed_at).label("activity_at"),
+            )
+            .join(
+                InvestmentEnrollment,
+                InvestmentEnrollment.id
+                == InvestmentEnrollmentReview.enrollment_id,
+            )
+            .filter(
+                InvestmentEnrollment.branch_office_id == branch.id,
+                InvestmentEnrollmentReview.reviewed_by_user_id == user.id,
+                InvestmentEnrollmentReview.stage.in_(investment_stages),
+            )
+        )
+        if start_at is not None:
+            investment_activity_query = investment_activity_query.filter(
+                InvestmentEnrollmentReview.reviewed_at >= start_at
+            )
+        if end_at is not None:
+            investment_activity_query = investment_activity_query.filter(
+                InvestmentEnrollmentReview.reviewed_at < end_at
+            )
+        investment_activity_at_by_id = {
+            enrollment_id: activity_at
+            for enrollment_id, activity_at in (
+                investment_activity_query
+                .group_by(InvestmentEnrollmentReview.enrollment_id)
+                .order_by(func.max(InvestmentEnrollmentReview.reviewed_at).desc())
+                .limit(count)
+                .all()
+            )
+        }
+    investment_enrollments = (
+        db.query(InvestmentEnrollment)
+        .filter(InvestmentEnrollment.id.in_(investment_activity_at_by_id))
+        .all()
+        if investment_activity_at_by_id
+        else []
+    )
     activity_at_by_key = {
         ("member_registration", application.id): _member_activity_at(
             application,
@@ -638,8 +776,10 @@ def list_branch_cash_workflow_history(
         member_applications,
         savings_applications,
         share_applications,
+        investment_enrollments,
         activity_at_by_key,
         share_activity_at_by_id,
+        investment_activity_at_by_id,
         limit,
         offset,
     )
@@ -817,8 +957,10 @@ def list_district_cash_workflow_history(
         member_applications,
         savings_applications,
         share_applications,
+        [],
         activity_at_by_key,
         share_activity_at_by_id,
+        {},
         limit,
         offset,
     )

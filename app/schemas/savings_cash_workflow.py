@@ -7,7 +7,12 @@ from pydantic import BaseModel, Field, model_validator
 from app.schemas.account_application import AccountApplicationOut
 
 
-CashWorkflowApplicationType = Literal["member_registration", "savings", "shares"]
+CashWorkflowApplicationType = Literal[
+    "member_registration",
+    "savings",
+    "shares",
+    "investment",
+]
 
 
 class SavingsCashReviewDecision(BaseModel):
@@ -103,7 +108,12 @@ class CashWorkflowHistoryOut(BaseModel):
     member_name: str
     payment_method: str
     amount: Decimal
-    amount_type: Literal["membership_fee", "opening_deposit", "share_purchase"]
+    amount_type: Literal[
+        "membership_fee",
+        "opening_deposit",
+        "share_purchase",
+        "investment_installment",
+    ]
     payment_status: str | None
     application_status: str
     workflow_stage: str
@@ -113,4 +123,7 @@ class CashWorkflowHistoryOut(BaseModel):
     account_balance: Decimal | None = None
     credited_amount: Decimal | None = None
     account_credit_status: Literal["credited", "not_credited"] | None = None
+    scheme_code: str | None = None
+    scheme_name: str | None = None
+    payment_frequency: Literal["daily", "weekly", "monthly"] | None = None
     created_at: datetime
