@@ -14,19 +14,23 @@ from app.models.member_application import MemberApplication
 from app.models.member_login import MemberLogin
 from app.models.office import Office
 from app.models.role import Role
-from app.models.savings_account import SavingsAccount
+from app.models.savings_account import SavingsAccount, SavingsAccountTransaction
 from app.models.savings_scheme import SavingsScheme
 from app.models.share import Share
 from app.models.user import User
 from app.schemas.member_auth import (
     MemberActivationCodeOut,
     MemberCurrentStatusOut,
-    MemberSavingsAccountOut,
-    MemberProfileOut,
     MemberPasswordSetup,
     MemberPasswordSetupOut,
-    MemberShareOut,
+    MemberSavingsAccountDetailsOut,
+    MemberSavingsTransactionOut,
+    MemberProfileOut,
+    MemberShareDetailsOut,
+    MemberSharesOut,
 )
+from app.schemas.investment_enrollment import InvestmentEnrollmentOut
+from app.services import investment_enrollment_service
 from app.services.member_registration_service import _pending_member_numbers
 from app.services.object_storage_service import create_private_download_url
 
@@ -246,26 +250,6 @@ async def member_profile_out(
             "Approved member has no member code",
         )
     aadhaar_number, pan_last4 = _pending_member_numbers(application)
-    shares = (
-        db.query(Share)
-        .filter(
-            Share.member_application_id == application.id,
-            Share.status == "APPROVED",
-        )
-        .order_by(Share.approved_at.desc(), Share.id.desc())
-        .all()
-    )
-    savings_rows = (
-        db.query(SavingsAccount, SavingsAccountApplication, SavingsScheme)
-        .join(
-            SavingsAccountApplication,
-            SavingsAccountApplication.id == SavingsAccount.application_id,
-        )
-        .join(SavingsScheme, SavingsScheme.id == SavingsAccount.scheme_id)
-        .filter(SavingsAccount.member_application_id == application.id)
-        .order_by(SavingsAccount.opened_at.desc(), SavingsAccount.id.desc())
-        .all()
-    )
     return MemberProfileOut(
         application_code=application.application_code,
         member_code=application.member_code,
@@ -296,13 +280,100 @@ async def member_profile_out(
             else None
         ),
         membership_fee=application.membership_fee,
-        total_shares=sum(share.number_of_shares for share in shares),
-        total_share_amount=sum(
-            (share.total_amount for share in shares),
-            Decimal("0.00"),
-        ),
-        shares=[
-            MemberShareOut(
+        application_status=application.application_status,
+        approved_at=application.approved_at,
+        created_at=application.created_at,
+    )
+
+
+async def member_savings_accounts_out(
+    db: Session,
+    application: MemberApplication,
+) -> list[MemberSavingsAccountDetailsOut]:
+    rows = (
+        db.query(
+            SavingsAccount,
+            SavingsAccountApplication,
+            SavingsScheme,
+            Office,
+        )
+        .join(
+            SavingsAccountApplication,
+            SavingsAccountApplication.id == SavingsAccount.application_id,
+        )
+        .join(SavingsScheme, SavingsScheme.id == SavingsAccount.scheme_id)
+        .join(Office, Office.id == SavingsAccount.branch_office_id)
+        .filter(SavingsAccount.member_application_id == application.id)
+        .order_by(SavingsAccount.opened_at.desc(), SavingsAccount.id.desc())
+        .all()
+    )
+    results = []
+    for account, savings_application, scheme, branch in rows:
+        transactions = (
+            db.query(SavingsAccountTransaction)
+            .filter(SavingsAccountTransaction.account_id == account.id)
+            .order_by(
+                SavingsAccountTransaction.created_at,
+                SavingsAccountTransaction.id,
+            )
+            .all()
+        )
+        results.append(
+            MemberSavingsAccountDetailsOut(
+                application_code=savings_application.application_code,
+                scheme_code=scheme.code,
+                scheme_name=scheme.name,
+                scheme_description=scheme.description,
+                account_number=account.account_number,
+                opening_deposit=savings_application.deposit_amount,
+                account_balance=account.balance,
+                application_status=savings_application.application_status,
+                opened_at=account.opened_at,
+                application_created_at=savings_application.created_at,
+                nominee_name=savings_application.nominee_name,
+                nominee_relationship=savings_application.nominee_relationship,
+                nominee_date_of_birth=savings_application.nominee_date_of_birth,
+                nominee_aadhaar_last4=savings_application.nominee_aadhaar_last4,
+                payment_method=savings_application.payment_method,
+                payment_transaction_id=savings_application.payment_transaction_id,
+                payment_proof_url=(
+                    await create_private_download_url(
+                        savings_application.payment_proof_key
+                    )
+                    if savings_application.payment_proof_key
+                    else None
+                ),
+                branch_code=branch.code,
+                branch_name=branch.name,
+                transactions=[
+                    MemberSavingsTransactionOut(
+                        transaction_type=transaction.transaction_type,
+                        amount=transaction.amount,
+                        balance_after=transaction.balance_after,
+                        created_at=transaction.created_at,
+                    )
+                    for transaction in transactions
+                ],
+            )
+        )
+    return results
+
+
+async def member_shares_out(
+    db: Session,
+    application: MemberApplication,
+) -> MemberSharesOut:
+    shares = (
+        db.query(Share)
+        .filter(Share.member_application_id == application.id)
+        .order_by(Share.created_at.desc(), Share.id.desc())
+        .all()
+    )
+    approved_shares = [share for share in shares if share.status == "APPROVED"]
+    results = []
+    for share in shares:
+        results.append(
+            MemberShareDetailsOut(
                 share_number=share.share_number,
                 source_type=share.source_type,
                 number_of_shares=share.number_of_shares,
@@ -310,28 +381,41 @@ async def member_profile_out(
                 total_amount=share.total_amount,
                 payment_method=share.payment_method,
                 transaction_id=share.transaction_id,
+                payment_proof_url=(
+                    await create_private_download_url(
+                        share.payment_proof,
+                        expires_in=300,
+                    )
+                    if share.payment_proof
+                    else None
+                ),
+                status=share.status,
+                referral_code=share.referral_code,
+                submitted_at=share.submitted_at,
+                cashier_reviewed_at=share.cashier_reviewed_at,
+                cash_credited_at=share.cash_credited_at,
+                branch_accountant_verified_at=share.branch_accountant_verified_at,
+                district_accountant_verified_at=share.district_accountant_verified_at,
+                district_credited_at=share.district_credited_at,
                 approved_at=share.approved_at,
+                rejected_at=share.rejected_at,
+                rejection_reason=share.rejection_reason,
             )
-            for share in shares
-        ],
-        total_savings_balance=sum(
-            (account.balance for account, _, _ in savings_rows),
+        )
+    return MemberSharesOut(
+        approved_share_count=sum(
+            share.number_of_shares for share in approved_shares
+        ),
+        approved_share_amount=sum(
+            (share.total_amount for share in approved_shares),
             Decimal("0.00"),
         ),
-        savings_accounts=[
-            MemberSavingsAccountOut(
-                application_code=savings_application.application_code,
-                scheme_code=scheme.code,
-                scheme_name=scheme.name,
-                account_number=account.account_number,
-                opening_deposit=savings_application.deposit_amount,
-                account_balance=account.balance,
-                application_status=savings_application.application_status,
-                opened_at=account.opened_at,
-            )
-            for account, savings_application, scheme in savings_rows
-        ],
-        application_status=application.application_status,
-        approved_at=application.approved_at,
-        created_at=application.created_at,
+        shares=results,
     )
+
+
+def member_investments_out(
+    db: Session,
+    application: MemberApplication,
+) -> list[InvestmentEnrollmentOut]:
+    return investment_enrollment_service.list_member_enrollments(db, application)

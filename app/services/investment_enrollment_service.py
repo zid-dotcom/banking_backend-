@@ -157,6 +157,15 @@ def _enrollment_out(
         member_name=member.full_name,
         scheme_code=scheme.code,
         scheme_name=scheme.name,
+        scheme_description=scheme.description,
+        daily_amount=scheme.daily_amount,
+        weekly_amount=scheme.weekly_amount,
+        monthly_amount=scheme.monthly_amount,
+        term_months=scheme.term_months,
+        annual_interest_rate=scheme.annual_interest_rate,
+        interest_method=scheme.interest_method,
+        early_withdrawal_allowed=scheme.early_withdrawal_allowed,
+        early_withdrawal_penalty_percent=scheme.early_withdrawal_penalty_percent,
         payment_frequency=enrollment.payment_frequency,
         installment_amount=enrollment.installment_amount,
         installments_paid=len(payments),
@@ -401,6 +410,25 @@ def list_my_enrollments(
         )
         .offset(offset)
         .limit(limit)
+        .all()
+    )
+    return [
+        _enrollment_out(db, enrollment, _review_rows(db, enrollment.id))
+        for enrollment in enrollments
+    ]
+
+
+def list_member_enrollments(
+    db: Session,
+    member: MemberApplication,
+) -> list[InvestmentEnrollmentOut]:
+    enrollments = (
+        db.query(InvestmentEnrollment)
+        .filter(InvestmentEnrollment.member_application_id == member.id)
+        .order_by(
+            InvestmentEnrollment.created_at.desc(),
+            InvestmentEnrollment.id.desc(),
+        )
         .all()
     )
     return [

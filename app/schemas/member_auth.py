@@ -91,7 +91,37 @@ class MemberCurrentStatusOut(BaseModel):
     approved_at: datetime | None
 
 
-class MemberShareOut(BaseModel):
+class MemberSavingsTransactionOut(BaseModel):
+    transaction_type: str
+    amount: Decimal
+    balance_after: Decimal
+    created_at: datetime
+
+
+class MemberSavingsAccountDetailsOut(BaseModel):
+    application_code: str
+    scheme_code: str
+    scheme_name: str
+    scheme_description: str | None = None
+    account_number: str
+    opening_deposit: Decimal
+    account_balance: Decimal
+    application_status: str
+    opened_at: datetime
+    application_created_at: datetime
+    nominee_name: str
+    nominee_relationship: str
+    nominee_date_of_birth: date
+    nominee_aadhaar_last4: str | None = None
+    payment_method: str | None = None
+    payment_transaction_id: str | None = None
+    payment_proof_url: str | None = None
+    branch_code: str
+    branch_name: str
+    transactions: list[MemberSavingsTransactionOut] = Field(default_factory=list)
+
+
+class MemberShareDetailsOut(BaseModel):
     share_number: str
     source_type: str
     number_of_shares: int
@@ -99,18 +129,24 @@ class MemberShareOut(BaseModel):
     total_amount: Decimal
     payment_method: str
     transaction_id: str | None = None
+    payment_proof_url: str | None = None
+    status: str
+    referral_code: str | None = None
+    submitted_at: datetime | None = None
+    cashier_reviewed_at: datetime | None = None
+    cash_credited_at: datetime | None = None
+    branch_accountant_verified_at: datetime | None = None
+    district_accountant_verified_at: datetime | None = None
+    district_credited_at: datetime | None = None
     approved_at: datetime | None = None
+    rejected_at: datetime | None = None
+    rejection_reason: str | None = None
 
 
-class MemberSavingsAccountOut(BaseModel):
-    application_code: str
-    scheme_code: str
-    scheme_name: str
-    account_number: str
-    opening_deposit: Decimal
-    account_balance: Decimal
-    application_status: str
-    opened_at: datetime
+class MemberSharesOut(BaseModel):
+    approved_share_count: int
+    approved_share_amount: Decimal
+    shares: list[MemberShareDetailsOut] = Field(default_factory=list)
 
 
 class MemberProfileOut(MemberCurrentStatusOut):
@@ -131,17 +167,6 @@ class MemberProfileOut(MemberCurrentStatusOut):
     payment_transaction_id: str | None = None
     payment_screenshot_url: str | None = None
     membership_fee: Decimal
-    total_shares: int = Field(
-        description="Count of approved registration and purchased shares."
-    )
-    total_share_amount: Decimal = Field(
-        description="Combined value of approved registration and purchased shares."
-    )
-    shares: list[MemberShareOut] = Field(default_factory=list)
-    total_savings_balance: Decimal = Field(
-        description="Combined current balance of opened Savings accounts."
-    )
-    savings_accounts: list[MemberSavingsAccountOut] = Field(default_factory=list)
     created_at: datetime
 
 

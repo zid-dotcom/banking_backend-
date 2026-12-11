@@ -13,9 +13,12 @@ from app.schemas.member_auth import (
     MemberLoginRequest,
     MemberLoginResponse,
     MemberProfileOut,
+    MemberSavingsAccountDetailsOut,
+    MemberSharesOut,
     MemberPasswordSetup,
     MemberPasswordSetupOut,
 )
+from app.schemas.investment_enrollment import InvestmentEnrollmentOut
 from app.services import member_auth_service
 
 router = APIRouter(prefix="/member-auth")
@@ -94,3 +97,45 @@ async def get_member_profile(
     application: MemberApplication = Depends(get_current_member),
 ):
     return await member_auth_service.member_profile_out(db, application)
+
+
+@router.get(
+    "/me/savings-accounts",
+    response_model=list[MemberSavingsAccountDetailsOut],
+    response_model_exclude_none=True,
+    tags=["Member Authentication APIs"],
+    summary="List the logged-in member's Savings accounts and transactions",
+)
+async def get_member_savings_accounts(
+    db: Session = Depends(get_db),
+    application: MemberApplication = Depends(get_current_member),
+):
+    return await member_auth_service.member_savings_accounts_out(db, application)
+
+
+@router.get(
+    "/me/shares",
+    response_model=MemberSharesOut,
+    response_model_exclude_none=True,
+    tags=["Member Authentication APIs"],
+    summary="List the logged-in member's shares and purchase details",
+)
+async def get_member_shares(
+    db: Session = Depends(get_db),
+    application: MemberApplication = Depends(get_current_member),
+):
+    return await member_auth_service.member_shares_out(db, application)
+
+
+@router.get(
+    "/me/investments",
+    response_model=list[InvestmentEnrollmentOut],
+    response_model_exclude_none=True,
+    tags=["Member Authentication APIs"],
+    summary="List the logged-in member's investment enrollments and payments",
+)
+def get_member_investments(
+    db: Session = Depends(get_db),
+    application: MemberApplication = Depends(get_current_member),
+):
+    return member_auth_service.member_investments_out(db, application)

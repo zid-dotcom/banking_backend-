@@ -40,6 +40,15 @@ class InvestmentEnrollmentOut(BaseModel):
     member_name: str
     scheme_code: str
     scheme_name: str
+    scheme_description: str | None = None
+    daily_amount: Decimal
+    weekly_amount: Decimal
+    monthly_amount: Decimal
+    term_months: int
+    annual_interest_rate: Decimal
+    interest_method: str
+    early_withdrawal_allowed: bool
+    early_withdrawal_penalty_percent: Decimal
     payment_frequency: InvestmentPaymentFrequency
     installment_amount: Decimal
     installments_paid: int
