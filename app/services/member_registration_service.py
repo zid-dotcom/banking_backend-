@@ -1003,6 +1003,12 @@ async def list_approved_member_applications(
     scope_office = None
     scope_type = None
     full_details = role.code == "SUPER_ADMIN"
+    include_document_urls = role.code in {
+        "BRANCH_ACCOUNTANT",
+        "BRANCH_MANAGER",
+        "DISTRICT_ACCOUNTANT",
+        "SUPER_ADMIN",
+    }
 
     branch_roles = {"CASHIER", "BRANCH_ACCOUNTANT", "BRANCH_MANAGER"}
     district_roles = {"DISTRICT_ACCOUNTANT", "DISTRICT_MANAGER"}
@@ -1118,6 +1124,23 @@ async def list_approved_member_applications(
             workflow_audit=workflow_audit,
         )
 
+        if include_document_urls:
+            member = member.model_copy(
+                update={
+                    "aadhaar_front_url": await create_private_download_url(
+                        application.aadhaar_front_key
+                    ),
+                    "aadhaar_back_url": await create_private_download_url(
+                        application.aadhaar_back_key
+                    ),
+                    "payment_screenshot_url": (
+                        await create_private_download_url(application.payment_proof_key)
+                        if application.payment_proof_key
+                        else None
+                    ),
+                }
+            )
+
         if full_details:
             member = member.model_copy(
                 update={
@@ -1125,18 +1148,7 @@ async def list_approved_member_applications(
                     "email": application.email,
                     "address": application.address,
                     "aadhaar_last4": application.aadhaar_last4,
-                    "aadhaar_front_url": await create_private_download_url(
-                        application.aadhaar_front_key
-                    ),
-                    "aadhaar_back_url": await create_private_download_url(
-                        application.aadhaar_back_key
-                    ),
                     "payment_transaction_id": application.payment_transaction_id,
-                    "payment_screenshot_url": (
-                        await create_private_download_url(application.payment_proof_key)
-                        if application.payment_proof_key
-                        else None
-                    ),
                     "nominee_name": application.nominee_name,
                     "nominee_relationship": application.nominee_relationship,
                     "nominee_phone": application.nominee_phone,
