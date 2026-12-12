@@ -11,13 +11,13 @@ from app.models.share import Share
 from app.models.share_workflow import ShareWorkflowReview
 from app.models.savings_account import SavingsCashApplicationReview
 from app.models.user import User
-from app.schemas.share import ShareWorkflowOut
+from app.schemas.share import ShareWorkflowAuditOut, ShareWorkflowOut
 from app.schemas.savings_cash_workflow import SavingsCashApplicationOut
 from app.schemas.staff_applications import (
+    ApprovedShareOut,
     ApprovedSharesListOut,
     StaffMemberApplicationOut,
 )
-from app.schemas.super_admin_directory import SuperAdminApprovedShareOut
 from app.services import (
     member_registration_service,
     staff_workflow_history_service,
@@ -349,6 +349,7 @@ def _approved_shares_query(db: Session):
 
 
 def _approved_shares_result(
+    db: Session,
     query,
     limit: int,
     offset: int,
@@ -366,21 +367,7 @@ def _approved_shares_result(
     )
     return ApprovedSharesListOut(
         items=[
-            SuperAdminApprovedShareOut(
-                share_number=share.share_number,
-                source_type=share.source_type,
-                member_code=share.member_code or member.member_code,
-                member_name=member.full_name,
-                branch_code=branch.code,
-                branch_name=branch.name,
-                number_of_shares=share.number_of_shares,
-                share_amount=share.share_amount,
-                total_amount=share.total_amount,
-                payment_method=share.payment_method,
-                transaction_id=share.transaction_id,
-                approved_at=share.approved_at,
-                submitted_at=share.submitted_at,
-            )
+            _approved_share_out(db, share, member, branch)
             for share, member, branch in rows
         ],
         total=total,
@@ -389,6 +376,119 @@ def _approved_shares_result(
         limit=limit,
         offset=offset,
     )
+
+
+def _approved_share_out(
+    db: Session,
+    share: Share,
+    member: MemberApplication,
+    branch: Office,
+) -> ApprovedShareOut:
+    if share.source_type == "registration":
+        workflow_audit = _registration_share_workflow_audit(db, share, member)
+    else:
+        reviews = share_workflow_service._reviews(db, share.id)
+        workflow_audit = [
+            ShareWorkflowAuditOut(
+                stage=review.stage,
+                decision=review.decision,
+                reviewed_by=share_workflow_service._actor_out(
+                    db,
+                    review.reviewed_by_user_id,
+                ),
+                reviewed_at=review.reviewed_at,
+                note=review.note,
+            )
+            for review in reviews
+        ]
+    return ApprovedShareOut(
+        share_number=share.share_number,
+        source_type=share.source_type,
+        member_code=share.member_code or member.member_code,
+        member_name=member.full_name,
+        branch_code=branch.code,
+        branch_name=branch.name,
+        number_of_shares=share.number_of_shares,
+        share_amount=share.share_amount,
+        total_amount=share.total_amount,
+        payment_method=share.payment_method,
+        transaction_id=share.transaction_id,
+        approved_at=share.approved_at,
+        submitted_at=share.submitted_at,
+        workflow_audit=workflow_audit,
+    )
+
+
+def _registration_share_workflow_audit(
+    db: Session,
+    share: Share,
+    member: MemberApplication,
+) -> list[ShareWorkflowAuditOut]:
+    audit: list[ShareWorkflowAuditOut] = []
+
+    def add_event(
+        stage: str,
+        decision: str,
+        actor_id: int | None,
+        reviewed_at: datetime | None,
+        note: str | None = None,
+    ) -> None:
+        if actor_id is None or reviewed_at is None:
+            return
+        audit.append(
+            ShareWorkflowAuditOut(
+                stage=stage,
+                decision=decision,
+                reviewed_by=share_workflow_service._actor_out(db, actor_id),
+                reviewed_at=reviewed_at,
+                note=note,
+            )
+        )
+
+    add_event(
+        "submission",
+        "submitted",
+        share.submitted_by,
+        share.submitted_at or member.created_at,
+    )
+    add_event(
+        "cashier",
+        "received" if share.cash_credited_at else "not_received",
+        share.cashier_id,
+        share.cashier_reviewed_at,
+        member.cashier_review_note,
+    )
+    accountant_decision = (
+        "approved" if member.payment_method == "cash" else "credited"
+    )
+    add_event(
+        "accountant",
+        accountant_decision,
+        share.branch_accountant_id,
+        share.branch_accountant_verified_at,
+        member.payment_review_note,
+    )
+    add_event(
+        "district_accountant",
+        "credited" if share.district_credited_at else "not_credited",
+        share.district_accountant_id,
+        share.district_accountant_verified_at,
+        member.district_verification_note,
+    )
+    add_event(
+        "branch_manager_forward",
+        "forwarded_to_manager",
+        share.branch_accountant_forwarded_by,
+        share.branch_accountant_forwarded_at,
+    )
+    add_event(
+        "branch_manager",
+        "approved" if share.status == "APPROVED" else "rejected",
+        share.approved_by or share.rejected_by,
+        share.approved_at or share.rejected_at,
+        share.rejection_reason,
+    )
+    return sorted(audit, key=lambda event: event.reviewed_at)
 
 
 def list_branch_approved_shares(
@@ -402,7 +502,7 @@ def list_branch_approved_shares(
     query = _approved_shares_query(db).filter(
         MemberApplication.branch_office_id == branch.id
     )
-    return _approved_shares_result(query, limit, offset)
+    return _approved_shares_result(db, query, limit, offset)
 
 
 def list_district_approved_shares(
@@ -420,7 +520,7 @@ def list_district_approved_shares(
     query = _approved_shares_query(db).filter(Office.district_id == district.id)
     if branch_id is not None:
         query = query.filter(MemberApplication.branch_office_id == branch_id)
-    return _approved_shares_result(query, limit, offset)
+    return _approved_shares_result(db, query, limit, offset)
 
 
 async def _my_savings_applications(

@@ -1,0 +1,168 @@
+from decimal import Decimal
+
+from fastapi import HTTPException, status
+from sqlalchemy import or_
+from sqlalchemy.orm import Session
+
+from app.core.access import is_office_active
+from app.models.member_application import MemberApplication
+from app.models.office import Office
+from app.models.user import User
+from app.schemas.branch_manager_member_directory import (
+    BranchManagerApprovedMemberListOut,
+    BranchManagerApprovedMemberProfileOut,
+    BranchManagerApprovedMemberSavingsOut,
+    BranchManagerApprovedMemberSummaryOut,
+)
+from app.schemas.investment_enrollment import InvestmentEnrollmentOut
+from app.schemas.member_auth import MemberSharesOut
+from app.services import member_auth_service
+
+
+def _branch_for_manager(db: Session, manager: User) -> Office:
+    branch = db.get(Office, manager.office_id)
+    if (
+        not branch
+        or branch.office_type != "branch"
+        or not is_office_active(db, branch.id)
+    ):
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Your account must be assigned to an active branch",
+        )
+    return branch
+
+
+def list_approved_members(
+    db: Session,
+    manager: User,
+    limit: int,
+    offset: int,
+    search: str | None,
+) -> BranchManagerApprovedMemberListOut:
+    branch = _branch_for_manager(db, manager)
+    query = db.query(MemberApplication).filter(
+        MemberApplication.branch_office_id == branch.id,
+        MemberApplication.application_status == "approved",
+        MemberApplication.member_code.isnot(None),
+    )
+    if search is not None:
+        normalized_search = search.strip()
+        if not normalized_search:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "search cannot be blank",
+            )
+        pattern = (
+            "%"
+            + normalized_search.replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+            + "%"
+        )
+        query = query.filter(
+            or_(
+                MemberApplication.application_code.ilike(pattern, escape="\\"),
+                MemberApplication.member_code.ilike(pattern, escape="\\"),
+                MemberApplication.full_name.ilike(pattern, escape="\\"),
+                MemberApplication.phone.ilike(pattern, escape="\\"),
+            )
+        )
+    total = query.count()
+    members = (
+        query.order_by(
+            MemberApplication.approved_at.desc(),
+            MemberApplication.id.desc(),
+        )
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+    return BranchManagerApprovedMemberListOut(
+        items=[
+            BranchManagerApprovedMemberSummaryOut(
+                member_id=member.id,
+                application_code=member.application_code,
+                member_code=member.member_code,
+                full_name=member.full_name,
+                phone=member.phone,
+                approved_at=member.approved_at,
+            )
+            for member in members
+        ],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+def _approved_member_for_manager(
+    db: Session,
+    manager: User,
+    member_id: int,
+) -> MemberApplication:
+    branch = _branch_for_manager(db, manager)
+    member = (
+        db.query(MemberApplication)
+        .filter(
+            MemberApplication.id == member_id,
+            MemberApplication.branch_office_id == branch.id,
+            MemberApplication.application_status == "approved",
+            MemberApplication.member_code.isnot(None),
+        )
+        .first()
+    )
+    if member is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Approved member not found")
+    return member
+
+
+async def get_approved_member_profile(
+    db: Session,
+    manager: User,
+    member_id: int,
+) -> BranchManagerApprovedMemberProfileOut:
+    member = _approved_member_for_manager(db, manager, member_id)
+    profile = await member_auth_service.member_profile_out(db, member)
+    return BranchManagerApprovedMemberProfileOut(
+        **profile.model_dump(),
+        member_id=member.id,
+    )
+
+
+async def get_approved_member_savings(
+    db: Session,
+    manager: User,
+    member_id: int,
+) -> BranchManagerApprovedMemberSavingsOut:
+    member = _approved_member_for_manager(db, manager, member_id)
+    savings_accounts = await member_auth_service.member_savings_accounts_out(
+        db,
+        member,
+    )
+    return BranchManagerApprovedMemberSavingsOut(
+        total_savings_balance=sum(
+            (account.account_balance for account in savings_accounts),
+            Decimal("0.00"),
+        ),
+        savings_accounts=savings_accounts,
+    )
+
+
+async def get_approved_member_shares(
+    db: Session,
+    manager: User,
+    member_id: int,
+) -> MemberSharesOut:
+    member = _approved_member_for_manager(db, manager, member_id)
+    return await member_auth_service.member_shares_out(db, member)
+
+
+def get_approved_member_investments(
+    db: Session,
+    manager: User,
+    member_id: int,
+) -> list[InvestmentEnrollmentOut]:
+    member = _approved_member_for_manager(db, manager, member_id)
+    return member_auth_service.member_investments_out(db, member)
+

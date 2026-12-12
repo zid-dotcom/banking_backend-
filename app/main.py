@@ -6,6 +6,7 @@ from app.routers import (
     account_product_codes,
     account_applications,
     auth,
+    branch_manager_member_directory,
     cost_centres,
     deposit_schemes,
     employees,
@@ -141,6 +142,7 @@ app.add_middleware(
 
 app.include_router(auth.router)
 app.include_router(member_auth.router)
+app.include_router(branch_manager_member_directory.router)
 app.include_router(account_product_codes.router)
 app.include_router(account_applications.router)
 app.include_router(savings_cash_workflow.router)

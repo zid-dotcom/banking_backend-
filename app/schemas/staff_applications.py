@@ -9,15 +9,20 @@ from app.schemas.member_registration import (
     MemberRegistrationWorkflowAuditOut,
     WorkflowActorOut,
 )
+from app.schemas.share import ShareWorkflowAuditOut
 
 
 class ApprovedSharesListOut(BaseModel):
-    items: list[SuperAdminApprovedShareOut]
+    items: list["ApprovedShareOut"]
     total: int
     total_share_count: int
     total_share_amount: Decimal
     limit: int
     offset: int
+
+
+class ApprovedShareOut(SuperAdminApprovedShareOut):
+    workflow_audit: list[ShareWorkflowAuditOut]
 
 
 class StaffMemberApplicationOut(BaseModel):
