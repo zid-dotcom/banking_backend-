@@ -9,7 +9,7 @@ from app.schemas.member_auth import (
 )
 
 
-class BranchManagerApprovedMemberSummaryOut(BaseModel):
+class ApprovedMemberSummaryOut(BaseModel):
     member_id: int
     application_code: str
     member_code: str
@@ -18,17 +18,17 @@ class BranchManagerApprovedMemberSummaryOut(BaseModel):
     approved_at: datetime | None
 
 
-class BranchManagerApprovedMemberListOut(BaseModel):
-    items: list[BranchManagerApprovedMemberSummaryOut]
+class ApprovedMemberListOut(BaseModel):
+    items: list[ApprovedMemberSummaryOut]
     total: int
     limit: int
     offset: int
 
 
-class BranchManagerApprovedMemberProfileOut(MemberProfileOut):
+class ApprovedMemberProfileOut(MemberProfileOut):
     member_id: int
 
 
-class BranchManagerApprovedMemberSavingsOut(BaseModel):
+class ApprovedMemberSavingsOut(BaseModel):
     total_savings_balance: Decimal
     savings_accounts: list[MemberSavingsAccountDetailsOut]

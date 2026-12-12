@@ -6,10 +6,10 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.dependencies import require_roles
 from app.models.user import User
+from app.schemas.branch_manager_member_directory import ApprovedMemberListOut
 from app.schemas.branch_manager_member_directory import (
-    BranchManagerApprovedMemberListOut,
-    BranchManagerApprovedMemberProfileOut,
-    BranchManagerApprovedMemberSavingsOut,
+    ApprovedMemberProfileOut,
+    ApprovedMemberSavingsOut,
 )
 from app.schemas.investment_enrollment import InvestmentEnrollmentOut
 from app.schemas.member_auth import MemberSharesOut
@@ -20,7 +20,7 @@ router = APIRouter()
 
 @router.get(
     "/branch-manager/members/approved",
-    response_model=BranchManagerApprovedMemberListOut,
+    response_model=ApprovedMemberListOut,
     tags=["Branch Manager Approved Member Directory APIs"],
     summary="List approved members in the manager's branch",
 )
@@ -42,7 +42,7 @@ def list_branch_manager_approved_members(
 
 @router.get(
     "/branch-manager/members/approved/{member_id}/profile",
-    response_model=BranchManagerApprovedMemberProfileOut,
+    response_model=ApprovedMemberProfileOut,
     response_model_exclude_none=True,
     tags=["Branch Manager Approved Member Directory APIs"],
     summary="Get personal and KYC details for an approved member",
@@ -61,7 +61,7 @@ async def get_branch_manager_approved_member_profile(
 
 @router.get(
     "/branch-manager/members/approved/{member_id}/savings-accounts",
-    response_model=BranchManagerApprovedMemberSavingsOut,
+    response_model=ApprovedMemberSavingsOut,
     response_model_exclude_none=True,
     tags=["Branch Manager Approved Member Directory APIs"],
     summary="Get Savings accounts and balances for an approved member",

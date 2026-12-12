@@ -9,10 +9,10 @@ from app.models.member_application import MemberApplication
 from app.models.office import Office
 from app.models.user import User
 from app.schemas.branch_manager_member_directory import (
-    BranchManagerApprovedMemberListOut,
-    BranchManagerApprovedMemberProfileOut,
-    BranchManagerApprovedMemberSavingsOut,
-    BranchManagerApprovedMemberSummaryOut,
+    ApprovedMemberListOut,
+    ApprovedMemberProfileOut,
+    ApprovedMemberSavingsOut,
+    ApprovedMemberSummaryOut,
 )
 from app.schemas.investment_enrollment import InvestmentEnrollmentOut
 from app.schemas.member_auth import MemberSharesOut
@@ -39,8 +39,24 @@ def list_approved_members(
     limit: int,
     offset: int,
     search: str | None,
-) -> BranchManagerApprovedMemberListOut:
+) -> ApprovedMemberListOut:
     branch = _branch_for_manager(db, manager)
+    return list_approved_members_for_branch(
+        db,
+        branch,
+        limit,
+        offset,
+        search,
+    )
+
+
+def list_approved_members_for_branch(
+    db: Session,
+    branch: Office,
+    limit: int,
+    offset: int,
+    search: str | None,
+) -> ApprovedMemberListOut:
     query = db.query(MemberApplication).filter(
         MemberApplication.branch_office_id == branch.id,
         MemberApplication.application_status == "approved",
@@ -78,9 +94,9 @@ def list_approved_members(
         .limit(limit)
         .all()
     )
-    return BranchManagerApprovedMemberListOut(
+    return ApprovedMemberListOut(
         items=[
-            BranchManagerApprovedMemberSummaryOut(
+            ApprovedMemberSummaryOut(
                 member_id=member.id,
                 application_code=member.application_code,
                 member_code=member.member_code,
@@ -121,10 +137,17 @@ async def get_approved_member_profile(
     db: Session,
     manager: User,
     member_id: int,
-) -> BranchManagerApprovedMemberProfileOut:
+) -> ApprovedMemberProfileOut:
     member = _approved_member_for_manager(db, manager, member_id)
+    return await approved_member_profile_out(db, member)
+
+
+async def approved_member_profile_out(
+    db: Session,
+    member: MemberApplication,
+) -> ApprovedMemberProfileOut:
     profile = await member_auth_service.member_profile_out(db, member)
-    return BranchManagerApprovedMemberProfileOut(
+    return ApprovedMemberProfileOut(
         **profile.model_dump(),
         member_id=member.id,
     )
@@ -134,13 +157,20 @@ async def get_approved_member_savings(
     db: Session,
     manager: User,
     member_id: int,
-) -> BranchManagerApprovedMemberSavingsOut:
+) -> ApprovedMemberSavingsOut:
     member = _approved_member_for_manager(db, manager, member_id)
+    return await approved_member_savings_out(db, member)
+
+
+async def approved_member_savings_out(
+    db: Session,
+    member: MemberApplication,
+) -> ApprovedMemberSavingsOut:
     savings_accounts = await member_auth_service.member_savings_accounts_out(
         db,
         member,
     )
-    return BranchManagerApprovedMemberSavingsOut(
+    return ApprovedMemberSavingsOut(
         total_savings_balance=sum(
             (account.account_balance for account in savings_accounts),
             Decimal("0.00"),
@@ -155,6 +185,13 @@ async def get_approved_member_shares(
     member_id: int,
 ) -> MemberSharesOut:
     member = _approved_member_for_manager(db, manager, member_id)
+    return await approved_member_shares_out(db, member)
+
+
+async def approved_member_shares_out(
+    db: Session,
+    member: MemberApplication,
+) -> MemberSharesOut:
     return await member_auth_service.member_shares_out(db, member)
 
 
@@ -164,5 +201,12 @@ def get_approved_member_investments(
     member_id: int,
 ) -> list[InvestmentEnrollmentOut]:
     member = _approved_member_for_manager(db, manager, member_id)
+    return approved_member_investments_out(db, member)
+
+
+def approved_member_investments_out(
+    db: Session,
+    member: MemberApplication,
+) -> list[InvestmentEnrollmentOut]:
     return member_auth_service.member_investments_out(db, member)
 
