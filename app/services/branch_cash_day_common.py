@@ -102,7 +102,10 @@ def _add_audit(
 def _transactions(db: Session, cash_day_id: int) -> list[BranchCashTransaction]:
     return (
         db.query(BranchCashTransaction)
-        .filter(BranchCashTransaction.cash_day_id == cash_day_id)
+        .filter(
+            BranchCashTransaction.cash_day_id == cash_day_id,
+            BranchCashTransaction.transaction_type == "investment_payment",
+        )
         .order_by(BranchCashTransaction.submitted_at, BranchCashTransaction.id)
         .all()
     )

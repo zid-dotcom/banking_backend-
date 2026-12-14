@@ -57,10 +57,31 @@ tags_metadata = [
     {"name": "Branch Accountant Investment Enrollment APIs", "description": "Verify cash for investment enrollments."},
     {"name": "Branch Manager Investment Enrollment APIs", "description": "Approve and activate investment enrollments."},
     {
-        "name": "Branch Daily Cash APIs",
+        "name": "Branch Accountant Daily Cash APIs",
         "description": (
-            "Manage daily branch cash opening, Savings deposits and withdrawals, "
-            "collection-agent batches, end-of-day reconciliation, and manager visibility."
+            "Submit opening cash, mark holidays, review cash-day details, and reconcile "
+            "Cashier closing submissions."
+        ),
+    },
+    {
+        "name": "Cashier Daily Cash APIs",
+        "description": (
+            "Accept branch opening cash, review investment collections, and submit "
+            "end-of-day closing cash."
+        ),
+    },
+    {
+        "name": "Collection Agent Daily Cash APIs",
+        "description": (
+            "View approved investment enrollments and submit or review the agent's "
+            "daily investment collections."
+        ),
+    },
+    {
+        "name": "Branch Manager Daily Cash APIs",
+        "description": (
+            "View Accountant-approved cash days, reconciliations, and marked holidays "
+            "for the manager's branch."
         ),
     },
     {"name": "Staff Account Application APIs", "description": "Submit savings and fixed-deposit account applications. Requires an authenticated user assigned to the member's branch."},

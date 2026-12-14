@@ -195,6 +195,7 @@ def decide_agent_transaction(
             BranchCashTransaction.id == transaction_id,
             BranchCashTransaction.cash_day_id == cash_day.id,
             BranchCashTransaction.source_type == "collection_agent",
+            BranchCashTransaction.transaction_type == "investment_payment",
         )
         .with_for_update()
         .first()
@@ -254,6 +255,7 @@ def list_agent_transactions(
         .filter(
             BranchCashTransaction.cash_day_id == cash_day.id,
             BranchCashTransaction.submitted_by_user_id == agent.id,
+            BranchCashTransaction.transaction_type == "investment_payment",
         )
         .order_by(BranchCashTransaction.submitted_at, BranchCashTransaction.id)
         .all()

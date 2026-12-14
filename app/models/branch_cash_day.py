@@ -71,7 +71,7 @@ class BranchCashTransaction(Base):
     __table_args__ = (
         UniqueConstraint("transaction_code", name="uq_branch_cash_transactions_code"),
         CheckConstraint(
-            "transaction_type = 'investment_payment'",
+            "transaction_type IN ('deposit', 'withdrawal', 'investment_payment')",
             name="ck_branch_cash_transactions_type",
         ),
         CheckConstraint(
@@ -96,7 +96,7 @@ class BranchCashTransaction(Base):
     investment_enrollment_id = Column(
         Integer,
         ForeignKey("investment_enrollments.id"),
-        nullable=False,
+        nullable=True,
     )
     transaction_type = Column(String(20), nullable=False)
     amount = Column(Numeric(14, 2), nullable=False)

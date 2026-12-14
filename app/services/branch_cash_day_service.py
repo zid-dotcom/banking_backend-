@@ -254,6 +254,7 @@ def submit_closing(
         .filter(
             BranchCashTransaction.cash_day_id == cash_day.id,
             BranchCashTransaction.status == "pending_cashier",
+            BranchCashTransaction.transaction_type == "investment_payment",
         )
         .count()
     )
@@ -346,6 +347,27 @@ def get_accountant_day(
 ) -> BranchCashDayOut:
     branch = _branch_for_user(db, accountant, "BRANCH_ACCOUNTANT")
     return _day_out(db, _get_day(db, cash_day_id, branch.id))
+
+
+def get_accountant_today_day(
+    db: Session,
+    accountant: User,
+) -> BranchCashDayOut:
+    branch = _branch_for_user(db, accountant, "BRANCH_ACCOUNTANT")
+    cash_day = (
+        db.query(BranchCashDay)
+        .filter(
+            BranchCashDay.branch_office_id == branch.id,
+            BranchCashDay.business_date == _business_today(),
+        )
+        .first()
+    )
+    if cash_day is None:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            "No cash-day record has been created for today",
+        )
+    return _day_out(db, cash_day)
 
 
 def list_manager_approved_days(

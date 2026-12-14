@@ -30,7 +30,7 @@ router = APIRouter()
     "/accountant/branch-cash-days/opening",
     response_model=BranchCashDayOut,
     status_code=status.HTTP_201_CREATED,
-    tags=["Branch Daily Cash APIs"],
+    tags=["Branch Accountant Daily Cash APIs"],
     summary="Submit today's branch opening cash to the Cashier",
 )
 def submit_branch_opening_cash(
@@ -44,7 +44,7 @@ def submit_branch_opening_cash(
 @router.patch(
     "/accountant/branch-cash-days/{cash_day_id}/opening",
     response_model=BranchCashDayOut,
-    tags=["Branch Daily Cash APIs"],
+    tags=["Branch Accountant Daily Cash APIs"],
     summary="Correct opening cash before Cashier acceptance",
 )
 def update_branch_opening_cash(
@@ -65,7 +65,7 @@ def update_branch_opening_cash(
     "/accountant/branch-cash-days/holiday",
     response_model=BranchCashDayOut,
     status_code=status.HTTP_201_CREATED,
-    tags=["Branch Daily Cash APIs"],
+    tags=["Branch Accountant Daily Cash APIs"],
     summary="Mark a branch business date as a holiday",
 )
 def mark_branch_cash_holiday(
@@ -79,7 +79,7 @@ def mark_branch_cash_holiday(
 @router.get(
     "/accountant/branch-cash-days/pending-closing",
     response_model=list[BranchCashDayOut],
-    tags=["Branch Daily Cash APIs"],
+    tags=["Branch Accountant Daily Cash APIs"],
     summary="List branch cash days awaiting Accountant verification",
 )
 def list_branch_cash_days_pending_closing(
@@ -92,7 +92,7 @@ def list_branch_cash_days_pending_closing(
 @router.get(
     "/accountant/branch-cash-days/holidays",
     response_model=BranchCashDayListOut,
-    tags=["Branch Daily Cash APIs"],
+    tags=["Branch Accountant Daily Cash APIs"],
     summary="List branch holidays and their reasons for the Accountant",
 )
 def list_accountant_branch_holidays(
@@ -115,9 +115,22 @@ def list_accountant_branch_holidays(
 
 
 @router.get(
+    "/accountant/branch-cash-days/today",
+    response_model=BranchCashDayOut,
+    tags=["Branch Accountant Daily Cash APIs"],
+    summary="View today's opening cash and cash-day status",
+)
+def get_accountant_today_branch_cash_day(
+    db: Session = Depends(get_db),
+    accountant: User = Depends(require_roles("BRANCH_ACCOUNTANT")),
+):
+    return branch_cash_day_service.get_accountant_today_day(db, accountant)
+
+
+@router.get(
     "/accountant/branch-cash-days/{cash_day_id}",
     response_model=BranchCashDayOut,
-    tags=["Branch Daily Cash APIs"],
+    tags=["Branch Accountant Daily Cash APIs"],
     summary="View one cash day and its transactions",
 )
 def get_accountant_branch_cash_day(
@@ -135,7 +148,7 @@ def get_accountant_branch_cash_day(
 @router.patch(
     "/accountant/branch-cash-days/{cash_day_id}/closing-decision",
     response_model=BranchCashDayOut,
-    tags=["Branch Daily Cash APIs"],
+    tags=["Branch Accountant Daily Cash APIs"],
     summary="Approve or return the Cashier's daily closing",
 )
 def decide_branch_cash_day_closing(
@@ -155,7 +168,7 @@ def decide_branch_cash_day_closing(
 @router.get(
     "/cashier/branch-cash-days/pending-opening",
     response_model=list[BranchCashDayOut],
-    tags=["Branch Daily Cash APIs"],
+    tags=["Cashier Daily Cash APIs"],
     summary="List today's opening cash awaiting Cashier acceptance",
 )
 def list_cashier_pending_branch_openings(
@@ -168,7 +181,7 @@ def list_cashier_pending_branch_openings(
 @router.patch(
     "/cashier/branch-cash-days/{cash_day_id}/opening-decision",
     response_model=BranchCashDayOut,
-    tags=["Branch Daily Cash APIs"],
+    tags=["Cashier Daily Cash APIs"],
     summary="Accept or reject today's opening cash",
 )
 def decide_cashier_branch_opening(
@@ -188,7 +201,7 @@ def decide_cashier_branch_opening(
 @router.get(
     "/cashier/branch-cash-days/current",
     response_model=BranchCashDayOut,
-    tags=["Branch Daily Cash APIs"],
+    tags=["Cashier Daily Cash APIs"],
     summary="View today's branch cash register",
 )
 def get_cashier_current_branch_cash_day(
@@ -201,7 +214,7 @@ def get_cashier_current_branch_cash_day(
 @router.get(
     "/cashier/branch-cash-days/holidays",
     response_model=BranchCashDayListOut,
-    tags=["Branch Daily Cash APIs"],
+    tags=["Cashier Daily Cash APIs"],
     summary="List branch holidays and their reasons for the Cashier",
 )
 def list_cashier_branch_holidays(
@@ -227,7 +240,7 @@ def list_cashier_branch_holidays(
     "/cashier/branch-cash-days/{cash_day_id}/transactions",
     response_model=BranchCashTransactionOut,
     status_code=status.HTTP_201_CREATED,
-    tags=["Branch Daily Cash APIs"],
+    tags=["Cashier Daily Cash APIs"],
     summary="Record and post a Cashier investment collection",
 )
 def submit_cashier_branch_transaction(
@@ -247,7 +260,7 @@ def submit_cashier_branch_transaction(
 @router.get(
     "/cashier/branch-cash-days/{cash_day_id}/transactions/pending",
     response_model=list[BranchCashTransactionOut],
-    tags=["Branch Daily Cash APIs"],
+    tags=["Cashier Daily Cash APIs"],
     summary="List agent investment collections awaiting Cashier review",
 )
 def list_pending_collection_transactions(
@@ -265,7 +278,7 @@ def list_pending_collection_transactions(
 @router.patch(
     "/cashier/branch-cash-days/{cash_day_id}/transactions/{transaction_id}",
     response_model=BranchCashTransactionOut,
-    tags=["Branch Daily Cash APIs"],
+    tags=["Cashier Daily Cash APIs"],
     summary="Verify or reject one agent investment collection",
 )
 def decide_collection_transaction(
@@ -287,7 +300,7 @@ def decide_collection_transaction(
 @router.post(
     "/cashier/branch-cash-days/{cash_day_id}/closing",
     response_model=BranchCashDayOut,
-    tags=["Branch Daily Cash APIs"],
+    tags=["Cashier Daily Cash APIs"],
     summary="Submit actual end-of-day cash for Accountant verification",
 )
 def submit_cashier_branch_closing(
@@ -308,7 +321,7 @@ def submit_cashier_branch_closing(
     "/collection-agent/branch-cash-days/{cash_day_id}/transactions/bulk",
     response_model=list[BranchCashTransactionOut],
     status_code=status.HTTP_201_CREATED,
-    tags=["Branch Daily Cash APIs"],
+    tags=["Collection Agent Daily Cash APIs"],
     summary="Submit a batch of investment collections for Cashier review",
 )
 def submit_collection_agent_transactions(
@@ -328,7 +341,7 @@ def submit_collection_agent_transactions(
 @router.get(
     "/collection-agent/branch-cash-days/{cash_day_id}/transactions",
     response_model=list[BranchCashTransactionOut],
-    tags=["Branch Daily Cash APIs"],
+    tags=["Collection Agent Daily Cash APIs"],
     summary="View the agent's submitted investment collections for a cash day",
 )
 def list_collection_agent_transactions(
@@ -346,7 +359,7 @@ def list_collection_agent_transactions(
 @router.get(
     "/branch-manager/branch-cash-days",
     response_model=BranchCashDayListOut,
-    tags=["Branch Daily Cash APIs"],
+    tags=["Branch Manager Daily Cash APIs"],
     summary="List Accountant-approved cash days in the manager's branch",
 )
 def list_manager_approved_branch_cash_days(
@@ -370,7 +383,7 @@ def list_manager_approved_branch_cash_days(
 @router.get(
     "/branch-manager/branch-cash-days/holidays",
     response_model=BranchCashDayListOut,
-    tags=["Branch Daily Cash APIs"],
+    tags=["Branch Manager Daily Cash APIs"],
     summary="List branch holidays and their reasons for the Branch Manager",
 )
 def list_manager_branch_holidays(
@@ -395,7 +408,7 @@ def list_manager_branch_holidays(
 @router.get(
     "/branch-manager/branch-cash-days/{cash_day_id}",
     response_model=BranchCashDayOut,
-    tags=["Branch Daily Cash APIs"],
+    tags=["Branch Manager Daily Cash APIs"],
     summary="View an Accountant-approved cash day and full reconciliation",
 )
 def get_manager_approved_branch_cash_day(
