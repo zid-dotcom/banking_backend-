@@ -90,6 +90,31 @@ def list_branch_cash_days_pending_closing(
 
 
 @router.get(
+    "/accountant/branch-cash-days/holidays",
+    response_model=BranchCashDayListOut,
+    tags=["Branch Daily Cash APIs"],
+    summary="List branch holidays and their reasons for the Accountant",
+)
+def list_accountant_branch_holidays(
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    from_date: Annotated[date | None, Query()] = None,
+    to_date: Annotated[date | None, Query()] = None,
+    db: Session = Depends(get_db),
+    accountant: User = Depends(require_roles("BRANCH_ACCOUNTANT")),
+):
+    return branch_cash_day_service.list_branch_holidays(
+        db,
+        accountant,
+        "BRANCH_ACCOUNTANT",
+        limit,
+        offset,
+        from_date,
+        to_date,
+    )
+
+
+@router.get(
     "/accountant/branch-cash-days/{cash_day_id}",
     response_model=BranchCashDayOut,
     tags=["Branch Daily Cash APIs"],
