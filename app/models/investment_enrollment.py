@@ -94,3 +94,38 @@ class InvestmentEnrollmentReview(Base):
     reviewed_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     reviewed_at = Column(DateTime, nullable=False, default=datetime.utcnow)
     note = Column(Text, nullable=True)
+
+
+class InvestmentEnrollmentPayment(Base):
+    __tablename__ = "investment_enrollment_payments"
+    __table_args__ = (
+        UniqueConstraint(
+            "branch_cash_transaction_id",
+            name="uq_investment_enrollment_payments_cash_transaction",
+        ),
+        Index(
+            "ix_investment_enrollment_payments_enrollment",
+            "enrollment_id",
+            "received_at",
+            "id",
+        ),
+        CheckConstraint(
+            "amount > 0",
+            name="ck_investment_enrollment_payments_amount",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True)
+    enrollment_id = Column(
+        Integer,
+        ForeignKey("investment_enrollments.id"),
+        nullable=False,
+    )
+    branch_cash_transaction_id = Column(
+        Integer,
+        ForeignKey("branch_cash_transactions.id"),
+        nullable=False,
+    )
+    amount = Column(Numeric(14, 2), nullable=False)
+    received_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    received_at = Column(DateTime, nullable=False, default=datetime.utcnow)

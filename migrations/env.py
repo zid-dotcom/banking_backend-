@@ -10,6 +10,11 @@ from app.models.account_product_code import (  # noqa: F401
     AccountProductCode,
     AccountProductType,
 )
+from app.models.branch_cash_day import (  # noqa: F401
+    BranchCashDay,
+    BranchCashDayAudit,
+    BranchCashTransaction,
+)
 from app.models.cost_centre import CostCentre  # noqa: F401
 from app.models.account_application import (  # noqa: F401
     FixedDepositAccountApplication,
@@ -20,6 +25,7 @@ from app.models.deposit_scheme import DepositScheme  # noqa: F401
 from app.models.investment_scheme import InvestmentScheme  # noqa: F401
 from app.models.investment_enrollment import (  # noqa: F401
     InvestmentEnrollment,
+    InvestmentEnrollmentPayment,
     InvestmentEnrollmentReview,
 )
 from app.models.loan_scheme import LoanScheme  # noqa: F401

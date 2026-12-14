@@ -76,6 +76,19 @@ def list_my_approved_investment_enrollments(
 
 
 @router.get(
+    "/collection-agent/investment-enrollments/approved",
+    response_model=list[InvestmentEnrollmentOut],
+    tags=["Collection Agent Investment Collection APIs"],
+    summary="List approved investment enrollments in the agent's branch",
+)
+def list_collection_agent_approved_investment_enrollments(
+    db: Session = Depends(get_db),
+    agent: User = Depends(require_roles("COLLECTION_AGENT")),
+):
+    return investment_enrollment_service.list_collection_agent_approved(db, agent)
+
+
+@router.get(
     "/cashier/investment-enrollments/pending",
     response_model=list[InvestmentEnrollmentOut],
     tags=["Cashier Investment Enrollment APIs"],

@@ -7,6 +7,7 @@ from app.routers import (
     account_applications,
     auth,
     branch_manager_member_directory,
+    branch_cash_day,
     cost_centres,
     district_accountant_member_directory,
     deposit_schemes,
@@ -55,6 +56,13 @@ tags_metadata = [
     {"name": "Cashier Investment Enrollment APIs", "description": "Record cash receipt for investment enrollments."},
     {"name": "Branch Accountant Investment Enrollment APIs", "description": "Verify cash for investment enrollments."},
     {"name": "Branch Manager Investment Enrollment APIs", "description": "Approve and activate investment enrollments."},
+    {
+        "name": "Branch Daily Cash APIs",
+        "description": (
+            "Manage daily branch cash opening, Savings deposits and withdrawals, "
+            "collection-agent batches, end-of-day reconciliation, and manager visibility."
+        ),
+    },
     {"name": "Staff Account Application APIs", "description": "Submit savings and fixed-deposit account applications. Requires an authenticated user assigned to the member's branch."},
     {"name": "Cashier Account Application APIs", "description": "Cash receipt queues and history of cash member-registration and Savings actions performed by the Cashier."},
     {"name": "Branch Accountant Account Application APIs", "description": "Cash and online Savings reviews, forwarding, and member-registration/Savings actions performed by the Branch Accountant."},
@@ -144,6 +152,7 @@ app.add_middleware(
 app.include_router(auth.router)
 app.include_router(member_auth.router)
 app.include_router(branch_manager_member_directory.router)
+app.include_router(branch_cash_day.router)
 app.include_router(district_accountant_member_directory.router)
 app.include_router(account_product_codes.router)
 app.include_router(account_applications.router)

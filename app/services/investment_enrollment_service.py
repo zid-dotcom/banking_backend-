@@ -11,6 +11,7 @@ from app.core.access import is_office_active
 from app.models.employee import Employee
 from app.models.investment_enrollment import (
     InvestmentEnrollment,
+    InvestmentEnrollmentPayment,
     InvestmentEnrollmentReview,
 )
 from app.models.investment_scheme import InvestmentScheme
@@ -151,6 +152,24 @@ def _enrollment_out(
         if initial_payment
         else []
     )
+    additional_payments = (
+        db.query(InvestmentEnrollmentPayment)
+        .filter(InvestmentEnrollmentPayment.enrollment_id == enrollment.id)
+        .order_by(
+            InvestmentEnrollmentPayment.received_at,
+            InvestmentEnrollmentPayment.id,
+        )
+        .all()
+    )
+    for payment in additional_payments:
+        payments.append(
+            InvestmentEnrollmentPaymentOut(
+                installment_number=len(payments) + 1,
+                amount=payment.amount,
+                paid_at=payment.received_at,
+                received_by=_actor_out(db, payment.received_by_user_id),
+            )
+        )
     return InvestmentEnrollmentOut(
         application_code=enrollment.application_code,
         member_code=member.member_code,
@@ -390,6 +409,13 @@ def list_manager_approved(
     return _list_approved(db, manager, "BRANCH_MANAGER")
 
 
+def list_collection_agent_approved(
+    db: Session,
+    agent: User,
+) -> list[InvestmentEnrollmentOut]:
+    return _list_approved(db, agent, "COLLECTION_AGENT")
+
+
 def list_my_enrollments(
     db: Session,
     staff: User,
@@ -435,6 +461,40 @@ def list_member_enrollments(
         _enrollment_out(db, enrollment, _review_rows(db, enrollment.id))
         for enrollment in enrollments
     ]
+
+
+def record_daily_cash_payment(
+    db: Session,
+    enrollment_id: int,
+    branch_id: int,
+    cash_transaction_id: int,
+    amount: Decimal,
+    cashier: User,
+) -> None:
+    enrollment = (
+        db.query(InvestmentEnrollment)
+        .filter(
+            InvestmentEnrollment.id == enrollment_id,
+            InvestmentEnrollment.branch_office_id == branch_id,
+            InvestmentEnrollment.application_status == "approved",
+        )
+        .with_for_update()
+        .first()
+    )
+    if enrollment is None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Only approved investment enrollments can receive collections",
+        )
+    db.add(
+        InvestmentEnrollmentPayment(
+            enrollment_id=enrollment.id,
+            branch_cash_transaction_id=cash_transaction_id,
+            amount=amount,
+            received_by_user_id=cashier.id,
+            received_at=datetime.utcnow(),
+        )
+    )
 
 
 def review_cash_receipt(
