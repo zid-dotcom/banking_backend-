@@ -230,6 +230,12 @@ class BranchCashDayListOut(BaseModel):
     offset: int
 
 
+class CollectionAgentCurrentCashDayOut(BaseModel):
+    cash_day_id: int
+    business_date: date
+    status: CashDayStatus
+
+
 class BranchCashDayReportOut(BaseModel):
     from_date: date | None = None
     to_date: date | None = None

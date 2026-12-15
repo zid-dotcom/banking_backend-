@@ -15,6 +15,7 @@ from app.schemas.branch_cash_day import (
     BranchCashDayOpeningDecision,
     BranchCashDayOpeningUpdate,
     BranchCashDayOut,
+    CollectionAgentCurrentCashDayOut,
 )
 from app.services.branch_cash_day_common import (
     _add_audit,
@@ -233,6 +234,31 @@ def get_cashier_current_day(db: Session, cashier: User) -> BranchCashDayOut:
     if cash_day is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No cash day has been opened")
     return _day_out(db, cash_day)
+
+
+def get_collection_agent_current_day(
+    db: Session,
+    agent: User,
+) -> CollectionAgentCurrentCashDayOut:
+    branch = _branch_for_user(db, agent, "COLLECTION_AGENT")
+    cash_day = (
+        db.query(BranchCashDay)
+        .filter(
+            BranchCashDay.branch_office_id == branch.id,
+            BranchCashDay.business_date == _business_today(),
+        )
+        .first()
+    )
+    if cash_day is None:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            "No cash day has been opened for today",
+        )
+    return CollectionAgentCurrentCashDayOut(
+        cash_day_id=cash_day.id,
+        business_date=cash_day.business_date,
+        status=cash_day.status,
+    )
 
 
 def submit_closing(

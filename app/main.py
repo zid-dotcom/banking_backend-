@@ -6,6 +6,7 @@ from app.routers import (
     account_product_codes,
     account_applications,
     auth,
+    branch_accountant_member_directory,
     branch_manager_member_directory,
     branch_cash_day,
     cost_centres,
@@ -57,6 +58,13 @@ tags_metadata = [
     {"name": "Branch Accountant Investment Enrollment APIs", "description": "Verify cash for investment enrollments."},
     {"name": "Branch Manager Investment Enrollment APIs", "description": "Approve and activate investment enrollments."},
     {
+        "name": "Branch Accountant Approved Member Directory APIs",
+        "description": (
+            "View approved members assigned to the accountant's branch, including "
+            "Savings deposits and withdrawals and investment payment histories."
+        ),
+    },
+    {
         "name": "Branch Accountant Daily Cash APIs",
         "description": (
             "Submit opening cash, mark holidays, review cash-day details, and reconcile "
@@ -73,8 +81,8 @@ tags_metadata = [
     {
         "name": "Collection Agent Daily Cash APIs",
         "description": (
-            "View approved investment enrollments and submit or review the agent's "
-            "daily investment collections."
+            "View approved investment enrollments, get today's cash-day ID, and submit "
+            "or review the agent's daily investment collections."
         ),
     },
     {
@@ -172,6 +180,7 @@ app.add_middleware(
 
 app.include_router(auth.router)
 app.include_router(member_auth.router)
+app.include_router(branch_accountant_member_directory.router)
 app.include_router(branch_manager_member_directory.router)
 app.include_router(branch_cash_day.router)
 app.include_router(district_accountant_member_directory.router)

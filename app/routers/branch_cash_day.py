@@ -23,6 +23,7 @@ from app.schemas.branch_cash_day import (
     BranchCashTransactionCreate,
     BranchCashTransactionDecision,
     BranchCashTransactionOut,
+    CollectionAgentCurrentCashDayOut,
 )
 from app.services import (
     branch_cash_day_report_service,
@@ -432,6 +433,19 @@ def submit_collection_agent_transactions(
         cash_day_id,
         data,
     )
+
+
+@router.get(
+    "/collection-agent/branch-cash-days/current",
+    response_model=CollectionAgentCurrentCashDayOut,
+    tags=["Collection Agent Daily Cash APIs"],
+    summary="Get today's cash day ID for collection submissions",
+)
+def get_collection_agent_current_branch_cash_day(
+    db: Session = Depends(get_db),
+    agent: User = Depends(require_roles("COLLECTION_AGENT")),
+):
+    return branch_cash_day_service.get_collection_agent_current_day(db, agent)
 
 
 @router.get(
