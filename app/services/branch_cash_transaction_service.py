@@ -6,12 +6,18 @@ from sqlalchemy.orm import Session
 
 from app.models.branch_cash_day import BranchCashTransaction
 from app.models.investment_enrollment import InvestmentEnrollment
+from app.models.savings_account import SavingsAccount
+from app.models.savings_scheme import SavingsScheme
+from app.models.member_application import MemberApplication
+from app.models.office import Office
 from app.models.user import User
 from app.schemas.branch_cash_day import (
+    BranchCashSavingsTransactionCreate,
     BranchCashTransactionBulkCreate,
     BranchCashTransactionCreate,
     BranchCashTransactionDecision,
     BranchCashTransactionOut,
+    CashierSavingsAccountLookupOut,
 )
 from app.services.branch_cash_day_common import (
     _add_audit,
@@ -22,6 +28,52 @@ from app.services.branch_cash_day_common import (
     _transactions,
 )
 from app.services.investment_enrollment_service import record_daily_cash_payment
+
+
+def lookup_cashier_savings_account(
+    db: Session,
+    cashier: User,
+    account_number: str,
+) -> CashierSavingsAccountLookupOut:
+    branch = _branch_for_user(db, cashier, "CASHIER")
+    account = (
+        db.query(SavingsAccount)
+        .filter(
+            SavingsAccount.account_number == account_number.strip(),
+            SavingsAccount.branch_office_id == branch.id,
+        )
+        .first()
+    )
+    if account is None:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            "Savings account was not found in your branch",
+        )
+    member = db.get(MemberApplication, account.member_application_id)
+    scheme = db.get(SavingsScheme, account.scheme_id)
+    if not member or not member.member_code or not scheme:
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "Savings account references incomplete member or scheme details",
+        )
+    office = db.get(Office, account.branch_office_id)
+    if office is None:
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "Savings account references a missing branch",
+        )
+    return CashierSavingsAccountLookupOut(
+        savings_account_number=account.account_number,
+        member_code=member.member_code,
+        member_name=member.full_name,
+        member_phone=member.phone,
+        scheme_code=scheme.code,
+        scheme_name=scheme.name,
+        current_balance=account.balance,
+        minimum_maintained_balance=scheme.minimum_maintained_balance,
+        branch_code=office.code,
+        opened_at=account.opened_at,
+    )
 
 
 def _investment_for_transaction(
@@ -112,6 +164,75 @@ def submit_cashier_transaction(
         transaction,
     )
     _commit(db, "Could not record Cashier investment collection")
+    return _transaction_out(db, transaction)
+
+
+def submit_cashier_savings_transaction(
+    db: Session,
+    cashier: User,
+    cash_day_id: int,
+    data: BranchCashSavingsTransactionCreate,
+) -> BranchCashTransactionOut:
+    branch = _branch_for_user(db, cashier, "CASHIER")
+    cash_day = _open_day_for_branch(db, cash_day_id, branch.id, for_update=True)
+    account = (
+        db.query(SavingsAccount)
+        .filter(
+            SavingsAccount.account_number == data.savings_account_number,
+            SavingsAccount.branch_office_id == branch.id,
+        )
+        .with_for_update()
+        .first()
+    )
+    if account is None:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            "Savings account was not found in your branch",
+        )
+    if data.transaction_type == "deposit":
+        account.balance += data.amount
+    else:
+        scheme = db.get(SavingsScheme, account.scheme_id)
+        if scheme is None:
+            raise HTTPException(
+                status.HTTP_500_INTERNAL_SERVER_ERROR,
+                "Savings account references a missing scheme",
+            )
+        resulting_balance = account.balance - data.amount
+        if resulting_balance < scheme.minimum_maintained_balance:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "Withdrawal would reduce the Savings balance below the scheme minimum",
+            )
+        account.balance = resulting_balance
+
+    transaction = BranchCashTransaction(
+        transaction_code=f"BCT-{uuid4().hex[:24].upper()}",
+        cash_day_id=cash_day.id,
+        savings_account_id=account.id,
+        transaction_type=data.transaction_type,
+        amount=data.amount,
+        source_type="cashier",
+        status="verified",
+        reference=data.reference,
+        note=data.note,
+        submitted_by_user_id=cashier.id,
+        submitted_at=datetime.utcnow(),
+        reviewed_by_user_id=cashier.id,
+        reviewed_at=datetime.utcnow(),
+        balance_after=account.balance,
+    )
+    db.add(transaction)
+    db.flush()
+    _add_audit(
+        db,
+        cash_day,
+        cashier,
+        "transaction_verified",
+        data.note,
+        transaction,
+    )
+    _commit(db, "Could not record Cashier Savings transaction")
     return _transaction_out(db, transaction)
 
 

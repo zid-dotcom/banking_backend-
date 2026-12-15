@@ -24,7 +24,7 @@ from app.services.branch_cash_day_common import (
     _day_out,
     _get_day,
     _open_day_for_branch,
-    _verified_investment_collections,
+    _verified_totals,
 )
 from app.services.cost_centre_service import lock_cost_centre_for_branch
 
@@ -254,7 +254,6 @@ def submit_closing(
         .filter(
             BranchCashTransaction.cash_day_id == cash_day.id,
             BranchCashTransaction.status == "pending_cashier",
-            BranchCashTransaction.transaction_type == "investment_payment",
         )
         .count()
     )
@@ -323,12 +322,25 @@ def decide_closing(
                 status.HTTP_409_CONFLICT,
                 "Cash day has no opening amount to reconcile",
             )
-        collections = _verified_investment_collections(db, cash_day.id)
-        expected_amount = cash_day.opening_amount + collections
+        (
+            investment,
+            deposits,
+            withdrawals,
+            registration_payments,
+            share_payments,
+        ) = _verified_totals(db, cash_day.id)
+        expected_amount = (
+            cash_day.opening_amount
+            + investment
+            + deposits
+            + registration_payments
+            + share_payments
+            - withdrawals
+        )
         if cash_day.closing_amount != expected_amount:
             raise HTTPException(
                 status.HTTP_409_CONFLICT,
-                "Closing cash does not match opening cash plus verified investment collections",
+                "Closing cash does not match opening cash plus verified receipts and Savings deposits minus withdrawals",
             )
         cash_day.status = "approved"
         cash_day.closing_approved_by_user_id = accountant.id
@@ -370,7 +382,7 @@ def get_accountant_today_day(
     return _day_out(db, cash_day)
 
 
-def list_manager_approved_days(
+def list_manager_cash_days(
     db: Session,
     manager: User,
     limit: int,
@@ -386,7 +398,7 @@ def list_manager_approved_days(
         )
     query = db.query(BranchCashDay).filter(
         BranchCashDay.branch_office_id == branch.id,
-        BranchCashDay.status == "approved",
+        BranchCashDay.status != "holiday",
     )
     if from_date:
         query = query.filter(BranchCashDay.business_date >= from_date)
@@ -407,16 +419,13 @@ def list_manager_approved_days(
     )
 
 
-def get_manager_approved_day(
+def get_manager_cash_day(
     db: Session,
     manager: User,
     cash_day_id: int,
 ) -> BranchCashDayOut:
     branch = _branch_for_user(db, manager, "BRANCH_MANAGER")
-    cash_day = _get_day(db, cash_day_id, branch.id)
-    if cash_day.status != "approved":
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Approved cash day not found")
-    return _day_out(db, cash_day)
+    return _day_out(db, _get_day(db, cash_day_id, branch.id))
 
 
 def list_branch_holidays(

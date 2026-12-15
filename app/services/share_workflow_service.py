@@ -21,6 +21,9 @@ from app.schemas.share import (
     ShareWorkflowOut,
 )
 from app.services.cost_centre_service import lock_cost_centre_for_branch
+from app.services.branch_cash_workflow_receipt_service import (
+    record_cashier_workflow_payment,
+)
 
 
 def _branch_for_staff(db: Session, user: User, role_code: str) -> Office:
@@ -275,6 +278,16 @@ def review_share_cash_receipt(
     now = datetime.utcnow()
     if decision.status == "received":
         lock_cost_centre_for_branch(db, branch.id)
+        record_cashier_workflow_payment(
+            db,
+            cashier,
+            branch.id,
+            "share_purchase_payment",
+            share.total_amount,
+            share.share_number,
+            decision.note,
+            share_id=share.id,
+        )
         share.cash_credited_at = now
     else:
         share.cash_credited_at = None

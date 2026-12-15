@@ -39,6 +39,9 @@ from app.schemas.member_registration import (
     WorkflowActorOut,
 )
 from app.services.cost_centre_service import lock_cost_centre_for_branch
+from app.services.branch_cash_workflow_receipt_service import (
+    record_cashier_workflow_payment,
+)
 from app.services.object_storage_service import (
     create_private_download_url,
     delete_private_objects,
@@ -1401,6 +1404,11 @@ def verify_member_application_cash_receipt(
             status.HTTP_409_CONFLICT,
             "Application is not awaiting Cashier receipt verification",
         )
+    registration_share = get_initial_registration_share(
+        db,
+        application,
+        for_update=True,
+    )
     now = datetime.utcnow()
     if decision.status == "received":
         try:
@@ -1408,6 +1416,21 @@ def verify_member_application_cash_receipt(
         except HTTPException:
             db.rollback()
             raise
+        record_cashier_workflow_payment(
+            db,
+            cashier,
+            branch.id,
+            "member_registration_payment",
+            application.membership_fee
+            + (
+                registration_share.total_amount
+                if registration_share is not None
+                else Decimal("0.00")
+            ),
+            application.application_code,
+            decision.note,
+            member_application_id=application.id,
+        )
         application.payment_status = "cash_received"
         application.cash_received_by_user_id = cashier.id
         application.cash_received_at = now
@@ -1419,11 +1442,6 @@ def verify_member_application_cash_receipt(
     application.cashier_reviewed_by_user_id = cashier.id
     application.cashier_reviewed_at = now
     application.cashier_review_note = decision.note.strip() if decision.note else None
-    registration_share = get_initial_registration_share(
-        db,
-        application,
-        for_update=True,
-    )
     if registration_share is not None:
         registration_share.cashier_id = cashier.id
         registration_share.cashier_reviewed_at = now

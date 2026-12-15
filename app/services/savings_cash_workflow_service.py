@@ -33,6 +33,9 @@ from app.schemas.savings_cash_workflow import (
 )
 from app.services.cost_centre_service import lock_cost_centre_for_branch
 from app.services.object_storage_service import create_private_download_url
+from app.services.branch_cash_workflow_receipt_service import (
+    record_cashier_workflow_payment,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -971,6 +974,16 @@ async def review_savings_cash_receipt(
         except HTTPException:
             db.rollback()
             raise
+        record_cashier_workflow_payment(
+            db,
+            cashier,
+            branch.id,
+            "savings_opening_payment",
+            application.deposit_amount,
+            application.application_code,
+            decision.note,
+            savings_application_id=application.id,
+        )
 
     review = SavingsCashApplicationReview(
         application_id=application.id,

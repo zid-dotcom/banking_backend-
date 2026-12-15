@@ -13,16 +13,22 @@ from app.models.branch_cash_day import (
     BranchCashDayAudit,
     BranchCashTransaction,
 )
+from app.models.account_application import SavingsAccountApplication
 from app.models.investment_enrollment import InvestmentEnrollment
 from app.models.investment_scheme import InvestmentScheme
 from app.models.member_application import MemberApplication
 from app.models.office import Office
 from app.models.role import Role
+from app.models.savings_account import SavingsAccount
+from app.models.savings_scheme import SavingsScheme
+from app.models.share import Share
 from app.models.user import User
 from app.schemas.branch_cash_day import (
     BranchCashDayAuditOut,
     BranchCashDayOut,
+    BranchCashDayReportOut,
     BranchCashTransactionOut,
+    BranchCashTransactionTypeSummaryOut,
 )
 
 logger = logging.getLogger(__name__)
@@ -102,57 +108,212 @@ def _add_audit(
 def _transactions(db: Session, cash_day_id: int) -> list[BranchCashTransaction]:
     return (
         db.query(BranchCashTransaction)
-        .filter(
-            BranchCashTransaction.cash_day_id == cash_day_id,
-            BranchCashTransaction.transaction_type == "investment_payment",
-        )
+        .filter(BranchCashTransaction.cash_day_id == cash_day_id)
         .order_by(BranchCashTransaction.submitted_at, BranchCashTransaction.id)
         .all()
     )
 
 
-def _verified_investment_collections(
+def _verified_totals(
     db: Session,
     cash_day_id: int,
-) -> Decimal:
-    total = _MONEY_ZERO
+) -> tuple[Decimal, Decimal, Decimal, Decimal, Decimal]:
+    investment_collections = _MONEY_ZERO
+    savings_deposits = _MONEY_ZERO
+    savings_withdrawals = _MONEY_ZERO
+    member_registration_payments = _MONEY_ZERO
+    share_purchase_payments = _MONEY_ZERO
     for transaction in _transactions(db, cash_day_id):
-        if (
-            transaction.status == "verified"
-            and transaction.transaction_type == "investment_payment"
-        ):
-            total += transaction.amount
-    return total
+        if transaction.status != "verified":
+            continue
+        if transaction.transaction_type in {
+            "investment_payment",
+            "investment_enrollment_payment",
+        }:
+            investment_collections += transaction.amount
+        elif transaction.transaction_type in {"deposit", "savings_opening_payment"}:
+            savings_deposits += transaction.amount
+        elif transaction.transaction_type == "withdrawal":
+            savings_withdrawals += transaction.amount
+        elif transaction.transaction_type == "member_registration_payment":
+            member_registration_payments += transaction.amount
+        elif transaction.transaction_type == "share_purchase_payment":
+            share_purchase_payments += transaction.amount
+    return (
+        investment_collections,
+        savings_deposits,
+        savings_withdrawals,
+        member_registration_payments,
+        share_purchase_payments,
+    )
+
+
+def _transaction_type_summaries(
+    transactions: list[BranchCashTransaction],
+) -> tuple[
+    list[BranchCashTransactionTypeSummaryOut],
+    int,
+    int,
+    Decimal,
+    int,
+    Decimal,
+]:
+    transaction_types = (
+        "member_registration_payment",
+        "share_purchase_payment",
+        "savings_opening_payment",
+        "investment_enrollment_payment",
+        "investment_payment",
+        "deposit",
+        "withdrawal",
+    )
+    totals = {
+        transaction_type: [0, _MONEY_ZERO]
+        for transaction_type in transaction_types
+    }
+    for transaction in transactions:
+        if transaction.status != "verified":
+            continue
+        totals[transaction.transaction_type][0] += 1
+        totals[transaction.transaction_type][1] += transaction.amount
+
+    summaries = [
+        BranchCashTransactionTypeSummaryOut(
+            transaction_type=transaction_type,
+            transaction_count=count,
+            total_amount=amount,
+        )
+        for transaction_type, (count, amount) in totals.items()
+    ]
+    received_count = sum(
+        count
+        for transaction_type, (count, _) in totals.items()
+        if transaction_type != "withdrawal"
+    )
+    received_amount = sum(
+        (
+            amount
+            for transaction_type, (_, amount) in totals.items()
+            if transaction_type != "withdrawal"
+        ),
+        _MONEY_ZERO,
+    )
+    withdrawal_count, withdrawal_amount = totals["withdrawal"]
+    return (
+        summaries,
+        sum(count for count, _ in totals.values()),
+        received_count,
+        received_amount,
+        withdrawal_count,
+        withdrawal_amount,
+    )
 
 
 def _transaction_out(
     db: Session,
     transaction: BranchCashTransaction,
 ) -> BranchCashTransactionOut:
-    enrollment = db.get(
-        InvestmentEnrollment,
-        transaction.investment_enrollment_id,
-    )
-    if not enrollment:
-        raise HTTPException(
-            status.HTTP_500_INTERNAL_SERVER_ERROR,
-            "Cash transaction references a missing investment enrollment",
+    application_code = None
+    registration_application_code = None
+    savings_application_code = None
+    share_number = None
+    account_number = None
+    scheme_code = None
+    scheme_name = None
+    if transaction.transaction_type in {
+        "investment_payment",
+        "investment_enrollment_payment",
+    }:
+        enrollment = db.get(
+            InvestmentEnrollment,
+            transaction.investment_enrollment_id,
         )
-    member = db.get(MemberApplication, enrollment.member_application_id)
-    scheme = db.get(InvestmentScheme, enrollment.scheme_id)
-    if not member or not member.member_code or not scheme:
-        raise HTTPException(
-            status.HTTP_500_INTERNAL_SERVER_ERROR,
-            "Cash transaction references incomplete investment details",
+        if not enrollment:
+            raise HTTPException(
+                status.HTTP_500_INTERNAL_SERVER_ERROR,
+                "Cash transaction references a missing investment enrollment",
+            )
+        member = db.get(MemberApplication, enrollment.member_application_id)
+        scheme = db.get(InvestmentScheme, enrollment.scheme_id)
+        if not member or not member.member_code or not scheme:
+            raise HTTPException(
+                status.HTTP_500_INTERNAL_SERVER_ERROR,
+                "Cash transaction references incomplete investment details",
+            )
+        application_code = enrollment.application_code
+        scheme_code = scheme.code
+        scheme_name = scheme.name
+    elif transaction.transaction_type in {"deposit", "withdrawal"}:
+        account = db.get(SavingsAccount, transaction.savings_account_id)
+        if not account:
+            raise HTTPException(
+                status.HTTP_500_INTERNAL_SERVER_ERROR,
+                "Cash transaction references a missing Savings account",
+            )
+        member = db.get(MemberApplication, account.member_application_id)
+        scheme = db.get(SavingsScheme, account.scheme_id)
+        if not member or not member.member_code or not scheme:
+            raise HTTPException(
+                status.HTTP_500_INTERNAL_SERVER_ERROR,
+                "Cash transaction references incomplete Savings account details",
+            )
+        account_number = account.account_number
+        scheme_code = scheme.code
+        scheme_name = scheme.name
+    elif transaction.transaction_type == "member_registration_payment":
+        member = db.get(MemberApplication, transaction.member_application_id)
+        if not member:
+            raise HTTPException(
+                status.HTTP_500_INTERNAL_SERVER_ERROR,
+                "Cash transaction references a missing member application",
+            )
+        registration_application_code = member.application_code
+    elif transaction.transaction_type == "share_purchase_payment":
+        share = db.get(Share, transaction.share_id)
+        if not share:
+            raise HTTPException(
+                status.HTTP_500_INTERNAL_SERVER_ERROR,
+                "Cash transaction references a missing share purchase",
+            )
+        member = db.get(MemberApplication, share.member_application_id)
+        if not member:
+            raise HTTPException(
+                status.HTTP_500_INTERNAL_SERVER_ERROR,
+                "Share purchase references a missing member application",
+            )
+        share_number = share.share_number
+    else:
+        application = db.get(
+            SavingsAccountApplication,
+            transaction.savings_application_id,
         )
+        if not application:
+            raise HTTPException(
+                status.HTTP_500_INTERNAL_SERVER_ERROR,
+                "Cash transaction references a missing Savings application",
+            )
+        member = db.get(MemberApplication, application.member_application_id)
+        scheme = db.get(SavingsScheme, application.scheme_id)
+        if not member or not scheme:
+            raise HTTPException(
+                status.HTTP_500_INTERNAL_SERVER_ERROR,
+                "Savings application references incomplete member or scheme details",
+            )
+        savings_application_code = application.application_code
+        scheme_code = scheme.code
+        scheme_name = scheme.name
     return BranchCashTransactionOut(
         id=transaction.id,
         transaction_code=transaction.transaction_code,
-        investment_application_code=enrollment.application_code,
+        investment_application_code=application_code,
+        member_registration_application_code=registration_application_code,
+        share_number=share_number,
+        savings_application_code=savings_application_code,
+        savings_account_number=account_number,
         member_code=member.member_code,
         member_name=member.full_name,
-        scheme_code=scheme.code,
-        scheme_name=scheme.name,
+        scheme_code=scheme_code,
+        scheme_name=scheme_name,
         transaction_type=transaction.transaction_type,
         amount=transaction.amount,
         source_type=transaction.source_type,
@@ -165,6 +326,7 @@ def _transaction_out(
         reviewed_by_user_id=transaction.reviewed_by_user_id,
         reviewed_by_name=_actor_name(db, transaction.reviewed_by_user_id),
         reviewed_at=transaction.reviewed_at,
+        balance_after=transaction.balance_after,
     )
 
 
@@ -175,9 +337,29 @@ def _day_out(db: Session, cash_day: BranchCashDay) -> BranchCashDayOut:
             status.HTTP_500_INTERNAL_SERVER_ERROR,
             "Cash-day record references a missing branch",
         )
-    investment_collections = _verified_investment_collections(db, cash_day.id)
+    transactions = _transactions(db, cash_day.id)
+    (
+        investment_collections,
+        savings_deposits,
+        savings_withdrawals,
+        member_registration_payments,
+        share_purchase_payments,
+    ) = _verified_totals(db, cash_day.id)
+    (
+        transaction_summaries,
+        total_verified_transactions,
+        total_cash_received_count,
+        total_cash_received_amount,
+        total_cash_withdrawal_count,
+        total_cash_withdrawal_amount,
+    ) = _transaction_type_summaries(transactions)
     expected_closing = (
-        cash_day.opening_amount + investment_collections
+        cash_day.opening_amount
+        + investment_collections
+        + savings_deposits
+        + member_registration_payments
+        + share_purchase_payments
+        - savings_withdrawals
         if cash_day.opening_amount is not None
         and cash_day.status != "holiday"
         else None
@@ -188,18 +370,40 @@ def _day_out(db: Session, cash_day: BranchCashDay) -> BranchCashDayOut:
         .order_by(BranchCashDayAudit.id)
         .all()
     )
+    if cash_day.status == "open" and cash_day.closing_submitted_at is not None:
+        accountant_approval_status = "returned_for_correction"
+    else:
+        accountant_approval_status = {
+            "holiday": "not_applicable",
+            "awaiting_accountant": "pending",
+            "approved": "approved",
+        }.get(cash_day.status, "not_submitted")
     return BranchCashDayOut(
         id=cash_day.id,
         branch_code=branch.code,
         branch_name=branch.name,
         business_date=cash_day.business_date,
         status=cash_day.status,
+        accountant_approval_status=accountant_approval_status,
         opening_amount=cash_day.opening_amount,
         opening_submitted_by_user_id=cash_day.opening_submitted_by_user_id,
         opening_submitted_at=cash_day.opening_submitted_at,
         opening_accepted_by_user_id=cash_day.opening_accepted_by_user_id,
         opening_accepted_at=cash_day.opening_accepted_at,
         total_investment_collections=investment_collections,
+        total_savings_deposits=savings_deposits,
+        total_savings_withdrawals=savings_withdrawals,
+        total_member_registration_payments=member_registration_payments,
+        total_share_purchase_payments=share_purchase_payments,
+        total_verified_transactions=total_verified_transactions,
+        total_cash_received_count=total_cash_received_count,
+        total_cash_received_amount=total_cash_received_amount,
+        total_cash_withdrawal_count=total_cash_withdrawal_count,
+        total_cash_withdrawal_amount=total_cash_withdrawal_amount,
+        net_cash_movement=(
+            total_cash_received_amount - total_cash_withdrawal_amount
+        ),
+        transactions_by_type=transaction_summaries,
         expected_closing_amount=expected_closing,
         closing_amount=cash_day.closing_amount,
         closing_difference=(
@@ -214,7 +418,7 @@ def _day_out(db: Session, cash_day: BranchCashDay) -> BranchCashDayOut:
         holiday_reason=cash_day.holiday_reason,
         transactions=[
             _transaction_out(db, transaction)
-            for transaction in _transactions(db, cash_day.id)
+            for transaction in transactions
         ],
         workflow_audit=[
             BranchCashDayAuditOut(
@@ -249,8 +453,6 @@ def _get_day(
     if cash_day is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Cash day not found")
     return cash_day
-
-
 def _commit(db: Session, message: str) -> None:
     try:
         db.commit()

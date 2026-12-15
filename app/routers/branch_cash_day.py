@@ -16,12 +16,19 @@ from app.schemas.branch_cash_day import (
     BranchCashDayOpeningDecision,
     BranchCashDayOpeningUpdate,
     BranchCashDayOut,
+    BranchCashDayReportOut,
+    BranchCashSavingsTransactionCreate,
+    CashierSavingsAccountLookupOut,
     BranchCashTransactionBulkCreate,
     BranchCashTransactionCreate,
     BranchCashTransactionDecision,
     BranchCashTransactionOut,
 )
-from app.services import branch_cash_day_service, branch_cash_transaction_service
+from app.services import (
+    branch_cash_day_report_service,
+    branch_cash_day_service,
+    branch_cash_transaction_service,
+)
 
 router = APIRouter()
 
@@ -128,6 +135,31 @@ def get_accountant_today_branch_cash_day(
 
 
 @router.get(
+    "/accountant/branch-cash-days/report",
+    response_model=BranchCashDayReportOut,
+    tags=["Branch Accountant Daily Cash APIs"],
+    summary="View branch cash days and receipt totals for a date range",
+)
+def get_accountant_branch_cash_report(
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    from_date: Annotated[date | None, Query()] = None,
+    to_date: Annotated[date | None, Query()] = None,
+    db: Session = Depends(get_db),
+    accountant: User = Depends(require_roles("BRANCH_ACCOUNTANT")),
+):
+    return branch_cash_day_report_service.get_cash_day_report(
+        db,
+        accountant,
+        "BRANCH_ACCOUNTANT",
+        limit,
+        offset,
+        from_date,
+        to_date,
+    )
+
+
+@router.get(
     "/accountant/branch-cash-days/{cash_day_id}",
     response_model=BranchCashDayOut,
     tags=["Branch Accountant Daily Cash APIs"],
@@ -212,6 +244,31 @@ def get_cashier_current_branch_cash_day(
 
 
 @router.get(
+    "/cashier/branch-cash-days/report",
+    response_model=BranchCashDayReportOut,
+    tags=["Cashier Daily Cash APIs"],
+    summary="View branch cash days and receipt totals for a date range",
+)
+def get_cashier_branch_cash_report(
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    from_date: Annotated[date | None, Query()] = None,
+    to_date: Annotated[date | None, Query()] = None,
+    db: Session = Depends(get_db),
+    cashier: User = Depends(require_roles("CASHIER")),
+):
+    return branch_cash_day_report_service.get_cash_day_report(
+        db,
+        cashier,
+        "CASHIER",
+        limit,
+        offset,
+        from_date,
+        to_date,
+    )
+
+
+@router.get(
     "/cashier/branch-cash-days/holidays",
     response_model=BranchCashDayListOut,
     tags=["Cashier Daily Cash APIs"],
@@ -236,6 +293,24 @@ def list_cashier_branch_holidays(
     )
 
 
+@router.get(
+    "/cashier/savings-accounts/{account_number}/lookup",
+    response_model=CashierSavingsAccountLookupOut,
+    tags=["Cashier Daily Cash APIs"],
+    summary="Look up a Savings account and member before recording a transaction",
+)
+def lookup_cashier_savings_account(
+    account_number: Annotated[str, Path(min_length=1, max_length=16)],
+    db: Session = Depends(get_db),
+    cashier: User = Depends(require_roles("CASHIER")),
+):
+    return branch_cash_transaction_service.lookup_cashier_savings_account(
+        db,
+        cashier,
+        account_number,
+    )
+
+
 @router.post(
     "/cashier/branch-cash-days/{cash_day_id}/transactions",
     response_model=BranchCashTransactionOut,
@@ -250,6 +325,27 @@ def submit_cashier_branch_transaction(
     cashier: User = Depends(require_roles("CASHIER")),
 ):
     return branch_cash_transaction_service.submit_cashier_transaction(
+        db,
+        cashier,
+        cash_day_id,
+        data,
+    )
+
+
+@router.post(
+    "/cashier/branch-cash-days/{cash_day_id}/savings-transactions",
+    response_model=BranchCashTransactionOut,
+    status_code=status.HTTP_201_CREATED,
+    tags=["Cashier Daily Cash APIs"],
+    summary="Record a member's Savings deposit or withdrawal",
+)
+def submit_cashier_branch_savings_transaction(
+    cash_day_id: Annotated[int, Path(gt=0)],
+    data: BranchCashSavingsTransactionCreate,
+    db: Session = Depends(get_db),
+    cashier: User = Depends(require_roles("CASHIER")),
+):
+    return branch_cash_transaction_service.submit_cashier_savings_transaction(
         db,
         cashier,
         cash_day_id,
@@ -360,9 +456,9 @@ def list_collection_agent_transactions(
     "/branch-manager/branch-cash-days",
     response_model=BranchCashDayListOut,
     tags=["Branch Manager Daily Cash APIs"],
-    summary="List Accountant-approved cash days in the manager's branch",
+    summary="List all non-holiday cash days in the manager's branch",
 )
-def list_manager_approved_branch_cash_days(
+def list_manager_branch_cash_days(
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
     from_date: Annotated[date | None, Query()] = None,
@@ -370,9 +466,34 @@ def list_manager_approved_branch_cash_days(
     db: Session = Depends(get_db),
     manager: User = Depends(require_roles("BRANCH_MANAGER")),
 ):
-    return branch_cash_day_service.list_manager_approved_days(
+    return branch_cash_day_service.list_manager_cash_days(
         db,
         manager,
+        limit,
+        offset,
+        from_date,
+        to_date,
+    )
+
+
+@router.get(
+    "/branch-manager/branch-cash-days/report",
+    response_model=BranchCashDayReportOut,
+    tags=["Branch Manager Daily Cash APIs"],
+    summary="View all cash days and receipt totals for a date range",
+)
+def get_manager_branch_cash_report(
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    from_date: Annotated[date | None, Query()] = None,
+    to_date: Annotated[date | None, Query()] = None,
+    db: Session = Depends(get_db),
+    manager: User = Depends(require_roles("BRANCH_MANAGER")),
+):
+    return branch_cash_day_report_service.get_cash_day_report(
+        db,
+        manager,
+        "BRANCH_MANAGER",
         limit,
         offset,
         from_date,
@@ -409,14 +530,14 @@ def list_manager_branch_holidays(
     "/branch-manager/branch-cash-days/{cash_day_id}",
     response_model=BranchCashDayOut,
     tags=["Branch Manager Daily Cash APIs"],
-    summary="View an Accountant-approved cash day and full reconciliation",
+    summary="View a cash day and full reconciliation",
 )
-def get_manager_approved_branch_cash_day(
+def get_manager_branch_cash_day(
     cash_day_id: Annotated[int, Path(gt=0)],
     db: Session = Depends(get_db),
     manager: User = Depends(require_roles("BRANCH_MANAGER")),
 ):
-    return branch_cash_day_service.get_manager_approved_day(
+    return branch_cash_day_service.get_manager_cash_day(
         db,
         manager,
         cash_day_id,

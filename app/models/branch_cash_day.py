@@ -12,6 +12,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 
 from app.core.database import Base
@@ -71,8 +72,37 @@ class BranchCashTransaction(Base):
     __table_args__ = (
         UniqueConstraint("transaction_code", name="uq_branch_cash_transactions_code"),
         CheckConstraint(
-            "transaction_type IN ('deposit', 'withdrawal', 'investment_payment')",
+            "transaction_type IN ('deposit', 'withdrawal', 'investment_payment', "
+            "'investment_enrollment_payment', "
+            "'member_registration_payment', 'share_purchase_payment', "
+            "'savings_opening_payment')",
             name="ck_branch_cash_transactions_type",
+        ),
+        CheckConstraint(
+            "(transaction_type IN ('investment_payment', "
+            "'investment_enrollment_payment') "
+            "AND investment_enrollment_id IS NOT NULL "
+            "AND savings_account_id IS NULL "
+            "AND member_application_id IS NULL AND share_id IS NULL "
+            "AND savings_application_id IS NULL) OR "
+            "(transaction_type IN ('deposit', 'withdrawal') "
+            "AND savings_account_id IS NOT NULL "
+            "AND investment_enrollment_id IS NULL "
+            "AND member_application_id IS NULL AND share_id IS NULL "
+            "AND savings_application_id IS NULL) OR "
+            "(transaction_type = 'member_registration_payment' "
+            "AND member_application_id IS NOT NULL "
+            "AND investment_enrollment_id IS NULL AND savings_account_id IS NULL "
+            "AND share_id IS NULL AND savings_application_id IS NULL) OR "
+            "(transaction_type = 'share_purchase_payment' "
+            "AND share_id IS NOT NULL "
+            "AND investment_enrollment_id IS NULL AND savings_account_id IS NULL "
+            "AND member_application_id IS NULL AND savings_application_id IS NULL) OR "
+            "(transaction_type = 'savings_opening_payment' "
+            "AND savings_application_id IS NOT NULL "
+            "AND investment_enrollment_id IS NULL AND savings_account_id IS NULL "
+            "AND member_application_id IS NULL AND share_id IS NULL)",
+            name="ck_branch_cash_transactions_target",
         ),
         CheckConstraint(
             "source_type IN ('cashier', 'collection_agent')",
@@ -88,6 +118,27 @@ class BranchCashTransaction(Base):
             "cash_day_id",
             "status",
         ),
+        Index(
+            "uq_branch_cash_transactions_member_application",
+            "member_application_id",
+            unique=True,
+            sqlite_where=text("member_application_id IS NOT NULL"),
+            postgresql_where=text("member_application_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_branch_cash_transactions_share",
+            "share_id",
+            unique=True,
+            sqlite_where=text("share_id IS NOT NULL"),
+            postgresql_where=text("share_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_branch_cash_transactions_savings_application",
+            "savings_application_id",
+            unique=True,
+            sqlite_where=text("savings_application_id IS NOT NULL"),
+            postgresql_where=text("savings_application_id IS NOT NULL"),
+        ),
     )
 
     id = Column(Integer, primary_key=True)
@@ -98,7 +149,23 @@ class BranchCashTransaction(Base):
         ForeignKey("investment_enrollments.id"),
         nullable=True,
     )
-    transaction_type = Column(String(20), nullable=False)
+    savings_account_id = Column(
+        Integer,
+        ForeignKey("savings_accounts.id"),
+        nullable=True,
+    )
+    member_application_id = Column(
+        Integer,
+        ForeignKey("member_applications.id"),
+        nullable=True,
+    )
+    share_id = Column(Integer, ForeignKey("shares.id"), nullable=True)
+    savings_application_id = Column(
+        Integer,
+        ForeignKey("savings_account_applications.id"),
+        nullable=True,
+    )
+    transaction_type = Column(String(40), nullable=False)
     amount = Column(Numeric(14, 2), nullable=False)
     source_type = Column(String(30), nullable=False)
     status = Column(String(30), nullable=False)
@@ -108,6 +175,7 @@ class BranchCashTransaction(Base):
     submitted_at = Column(DateTime, nullable=False, default=datetime.utcnow)
     reviewed_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     reviewed_at = Column(DateTime, nullable=True)
+    balance_after = Column(Numeric(14, 2), nullable=True)
 
 
 class BranchCashDayAudit(Base):

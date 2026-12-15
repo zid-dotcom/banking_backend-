@@ -66,8 +66,8 @@ tags_metadata = [
     {
         "name": "Cashier Daily Cash APIs",
         "description": (
-            "Accept branch opening cash, review investment collections, and submit "
-            "end-of-day closing cash."
+            "Accept branch opening cash, record Savings deposits and withdrawals, "
+            "review investment collections, and submit end-of-day closing cash."
         ),
     },
     {
@@ -80,8 +80,8 @@ tags_metadata = [
     {
         "name": "Branch Manager Daily Cash APIs",
         "description": (
-            "View Accountant-approved cash days, reconciliations, and marked holidays "
-            "for the manager's branch."
+            "View all non-holiday cash days, receipt totals, Accountant approval "
+            "statuses, reconciliations, and marked holidays for the manager's branch."
         ),
     },
     {"name": "Staff Account Application APIs", "description": "Submit savings and fixed-deposit account applications. Requires an authenticated user assigned to the member's branch."},

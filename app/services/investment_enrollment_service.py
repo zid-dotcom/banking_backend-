@@ -32,6 +32,9 @@ from app.schemas.savings_cash_workflow import (
     SavingsCashReviewOut,
 )
 from app.services.cost_centre_service import lock_cost_centre_for_branch
+from app.services.branch_cash_workflow_receipt_service import (
+    record_cashier_workflow_payment,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -517,6 +520,16 @@ def review_cash_receipt(
         except HTTPException:
             db.rollback()
             raise
+        record_cashier_workflow_payment(
+            db,
+            cashier,
+            branch.id,
+            "investment_enrollment_payment",
+            enrollment.installment_amount,
+            enrollment.application_code,
+            decision.note,
+            investment_enrollment_id=enrollment.id,
+        )
     return _save_review(
         db,
         enrollment,

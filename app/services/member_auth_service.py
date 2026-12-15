@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.security import hash_password, verify_password
 from app.models.account_application import SavingsAccountApplication
+from app.models.branch_cash_day import BranchCashTransaction
 from app.models.member_application import MemberApplication
 from app.models.member_login import MemberLogin
 from app.models.office import Office
@@ -318,6 +319,42 @@ async def member_savings_accounts_out(
             )
             .all()
         )
+        cash_transactions = (
+            db.query(BranchCashTransaction)
+            .filter(
+                BranchCashTransaction.savings_account_id == account.id,
+                BranchCashTransaction.status == "verified",
+                BranchCashTransaction.transaction_type.in_(
+                    ("deposit", "withdrawal")
+                ),
+            )
+            .order_by(
+                BranchCashTransaction.submitted_at,
+                BranchCashTransaction.id,
+            )
+            .all()
+        )
+        transaction_history = [
+            (
+                transaction.created_at,
+                transaction.id,
+                transaction.transaction_type,
+                transaction.amount,
+                transaction.balance_after,
+            )
+            for transaction in transactions
+        ]
+        transaction_history.extend(
+            (
+                transaction.submitted_at,
+                transaction.id,
+                transaction.transaction_type,
+                transaction.amount,
+                transaction.balance_after,
+            )
+            for transaction in cash_transactions
+        )
+        transaction_history.sort(key=lambda item: (item[0], item[1]))
         results.append(
             MemberSavingsAccountDetailsOut(
                 application_code=savings_application.application_code,
@@ -347,12 +384,18 @@ async def member_savings_accounts_out(
                 branch_name=branch.name,
                 transactions=[
                     MemberSavingsTransactionOut(
-                        transaction_type=transaction.transaction_type,
-                        amount=transaction.amount,
-                        balance_after=transaction.balance_after,
-                        created_at=transaction.created_at,
+                        transaction_type=transaction_type,
+                        amount=amount,
+                        balance_after=balance_after,
+                        created_at=created_at,
                     )
-                    for transaction in transactions
+                    for (
+                        created_at,
+                        _transaction_id,
+                        transaction_type,
+                        amount,
+                        balance_after,
+                    ) in transaction_history
                 ],
             )
         )

@@ -12,6 +12,22 @@ CashDayStatus = Literal[
     "awaiting_accountant",
     "approved",
 ]
+AccountantApprovalStatus = Literal[
+    "not_applicable",
+    "not_submitted",
+    "pending",
+    "returned_for_correction",
+    "approved",
+]
+BranchCashTransactionType = Literal[
+    "investment_payment",
+    "investment_enrollment_payment",
+    "deposit",
+    "withdrawal",
+    "member_registration_payment",
+    "share_purchase_payment",
+    "savings_opening_payment",
+]
 
 
 class BranchCashDayOpeningCreate(BaseModel):
@@ -61,6 +77,39 @@ class BranchCashTransactionCreate(BaseModel):
         return self
 
 
+class BranchCashSavingsTransactionCreate(BaseModel):
+    savings_account_number: str = Field(min_length=1, max_length=16)
+    transaction_type: Literal["deposit", "withdrawal"]
+    amount: Decimal = Field(gt=0, max_digits=14, decimal_places=2)
+    reference: str | None = Field(default=None, max_length=120)
+    note: str | None = Field(default=None, max_length=1000)
+
+    @model_validator(mode="after")
+    def trim_optional_fields(self) -> Self:
+        if self.savings_account_number:
+            self.savings_account_number = self.savings_account_number.strip()
+        if not self.savings_account_number:
+            raise ValueError("A Savings account number is required")
+        if self.reference is not None:
+            self.reference = self.reference.strip() or None
+        if self.note is not None:
+            self.note = self.note.strip() or None
+        return self
+
+
+class CashierSavingsAccountLookupOut(BaseModel):
+    savings_account_number: str
+    member_code: str
+    member_name: str
+    member_phone: str
+    scheme_code: str
+    scheme_name: str
+    current_balance: Decimal
+    minimum_maintained_balance: Decimal
+    branch_code: str
+    opened_at: datetime
+
+
 class BranchCashTransactionBulkCreate(BaseModel):
     transactions: list[BranchCashTransactionCreate] = Field(min_length=1, max_length=100)
 
@@ -107,12 +156,16 @@ class BranchCashDayAuditOut(BaseModel):
 class BranchCashTransactionOut(BaseModel):
     id: int
     transaction_code: str
-    investment_application_code: str
-    member_code: str
+    investment_application_code: str | None = None
+    member_registration_application_code: str | None = None
+    share_number: str | None = None
+    savings_application_code: str | None = None
+    savings_account_number: str | None = None
+    member_code: str | None = None
     member_name: str
-    scheme_code: str
-    scheme_name: str
-    transaction_type: Literal["investment_payment"]
+    scheme_code: str | None = None
+    scheme_name: str | None = None
+    transaction_type: BranchCashTransactionType
     amount: Decimal
     source_type: Literal["cashier", "collection_agent"]
     status: Literal["pending_cashier", "verified", "rejected"]
@@ -124,6 +177,13 @@ class BranchCashTransactionOut(BaseModel):
     reviewed_by_user_id: int | None = None
     reviewed_by_name: str | None = None
     reviewed_at: datetime | None = None
+    balance_after: Decimal | None = None
+
+
+class BranchCashTransactionTypeSummaryOut(BaseModel):
+    transaction_type: BranchCashTransactionType
+    transaction_count: int
+    total_amount: Decimal
 
 
 class BranchCashDayOut(BaseModel):
@@ -132,12 +192,24 @@ class BranchCashDayOut(BaseModel):
     branch_name: str
     business_date: date
     status: CashDayStatus
+    accountant_approval_status: AccountantApprovalStatus
     opening_amount: Decimal | None = None
     opening_submitted_by_user_id: int | None = None
     opening_submitted_at: datetime | None = None
     opening_accepted_by_user_id: int | None = None
     opening_accepted_at: datetime | None = None
     total_investment_collections: Decimal
+    total_savings_deposits: Decimal
+    total_savings_withdrawals: Decimal
+    total_member_registration_payments: Decimal
+    total_share_purchase_payments: Decimal
+    total_verified_transactions: int
+    total_cash_received_count: int
+    total_cash_received_amount: Decimal
+    total_cash_withdrawal_count: int
+    total_cash_withdrawal_amount: Decimal
+    net_cash_movement: Decimal
+    transactions_by_type: list[BranchCashTransactionTypeSummaryOut]
     expected_closing_amount: Decimal | None = None
     closing_amount: Decimal | None = None
     closing_difference: Decimal | None = None
@@ -154,5 +226,25 @@ class BranchCashDayOut(BaseModel):
 class BranchCashDayListOut(BaseModel):
     items: list[BranchCashDayOut]
     total: int
+    limit: int
+    offset: int
+
+
+class BranchCashDayReportOut(BaseModel):
+    from_date: date | None = None
+    to_date: date | None = None
+    total_cash_days: int
+    total_accountant_approved_days: int
+    total_accountant_pending_days: int
+    total_accountant_not_submitted_days: int
+    total_accountant_returned_days: int
+    total_verified_transactions: int
+    total_cash_received_count: int
+    total_cash_received_amount: Decimal
+    total_cash_withdrawal_count: int
+    total_cash_withdrawal_amount: Decimal
+    net_cash_movement: Decimal
+    transactions_by_type: list[BranchCashTransactionTypeSummaryOut]
+    items: list[BranchCashDayOut]
     limit: int
     offset: int
