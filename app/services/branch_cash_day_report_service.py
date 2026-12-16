@@ -22,7 +22,13 @@ def get_cash_day_report(
     offset: int,
     from_date: date | None,
     to_date: date | None,
+    all_dates: bool = False,
 ) -> BranchCashDayReportOut:
+    if all_dates and (from_date is not None or to_date is not None):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "all_dates=true cannot be combined with from_date or to_date",
+        )
     if from_date and to_date and from_date > to_date:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -126,6 +132,7 @@ def get_cash_day_report(
     return BranchCashDayReportOut(
         from_date=from_date,
         to_date=to_date,
+        all_dates=all_dates or (from_date is None and to_date is None),
         total_cash_days=total_cash_days,
         total_accountant_approved_days=cash_day_status_counts.get("approved", 0),
         total_accountant_pending_days=cash_day_status_counts.get(

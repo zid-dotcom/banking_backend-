@@ -46,6 +46,8 @@ router = APIRouter()
     summary="Report online member, Savings, and share payments by date",
     description=(
         "Date filters apply to the transaction submission date in Asia/Kolkata. "
+        "Set all_dates=true to include all history; detailed rows remain paginated "
+        "and totals cover all matching records. "
         "Credited totals include payments whose latest Branch or District "
         "Accountant credit decision is credited. Branch Manager approval is "
         "reported separately and is not required for the credited totals."
@@ -56,6 +58,10 @@ async def get_branch_accountant_online_transaction_report(
     offset: Annotated[int, Query(ge=0)] = 0,
     from_date: Annotated[date | None, Query()] = None,
     to_date: Annotated[date | None, Query()] = None,
+    all_dates: Annotated[
+        bool,
+        Query(description="Include all history; cannot be combined with date filters."),
+    ] = False,
     db: Session = Depends(get_db),
     accountant: User = Depends(require_roles("BRANCH_ACCOUNTANT")),
 ):
@@ -66,6 +72,7 @@ async def get_branch_accountant_online_transaction_report(
         offset,
         from_date,
         to_date,
+        all_dates=all_dates,
     )
 
 
@@ -77,6 +84,8 @@ async def get_branch_accountant_online_transaction_report(
     summary="Report online member, Savings, and share payments by date",
     description=(
         "Date filters apply to the transaction submission date in Asia/Kolkata. "
+        "Set all_dates=true to include all history; detailed rows remain paginated "
+        "and totals cover all matching records. "
         "Credited totals include payments whose latest Branch or District "
         "Accountant credit decision is credited. Branch Manager approval is "
         "reported separately and is not required for the credited totals."
@@ -87,6 +96,10 @@ async def get_branch_manager_online_transaction_report(
     offset: Annotated[int, Query(ge=0)] = 0,
     from_date: Annotated[date | None, Query()] = None,
     to_date: Annotated[date | None, Query()] = None,
+    all_dates: Annotated[
+        bool,
+        Query(description="Include all history; cannot be combined with date filters."),
+    ] = False,
     db: Session = Depends(get_db),
     manager: User = Depends(require_roles("BRANCH_MANAGER")),
 ):
@@ -98,6 +111,7 @@ async def get_branch_manager_online_transaction_report(
         from_date,
         to_date,
         role_code="BRANCH_MANAGER",
+        all_dates=all_dates,
     )
 
 
@@ -207,12 +221,20 @@ def get_accountant_today_branch_cash_day(
     response_model=BranchCashDayReportOut,
     tags=["Branch Accountant Daily Cash APIs"],
     summary="View branch cash days and receipt totals for a date range",
+    description=(
+        "Set all_dates=true to include all history. Detailed cash days are paginated; "
+        "summary totals cover the complete selected history."
+    ),
 )
 def get_accountant_branch_cash_report(
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
     from_date: Annotated[date | None, Query()] = None,
     to_date: Annotated[date | None, Query()] = None,
+    all_dates: Annotated[
+        bool,
+        Query(description="Include all history; cannot be combined with date filters."),
+    ] = False,
     db: Session = Depends(get_db),
     accountant: User = Depends(require_roles("BRANCH_ACCOUNTANT")),
 ):
@@ -224,6 +246,7 @@ def get_accountant_branch_cash_report(
         offset,
         from_date,
         to_date,
+        all_dates,
     )
 
 
@@ -316,12 +339,20 @@ def get_cashier_current_branch_cash_day(
     response_model=BranchCashDayReportOut,
     tags=["Cashier Daily Cash APIs"],
     summary="View branch cash days and receipt totals for a date range",
+    description=(
+        "Set all_dates=true to include all history. Detailed cash days are paginated; "
+        "summary totals cover the complete selected history."
+    ),
 )
 def get_cashier_branch_cash_report(
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
     from_date: Annotated[date | None, Query()] = None,
     to_date: Annotated[date | None, Query()] = None,
+    all_dates: Annotated[
+        bool,
+        Query(description="Include all history; cannot be combined with date filters."),
+    ] = False,
     db: Session = Depends(get_db),
     cashier: User = Depends(require_roles("CASHIER")),
 ):
@@ -333,6 +364,7 @@ def get_cashier_branch_cash_report(
         offset,
         from_date,
         to_date,
+        all_dates,
     )
 
 
@@ -562,12 +594,20 @@ def list_manager_branch_cash_days(
     response_model=BranchCashDayReportOut,
     tags=["Branch Manager Daily Cash APIs"],
     summary="View all cash days and receipt totals for a date range",
+    description=(
+        "Set all_dates=true to include all history. Detailed cash days are paginated; "
+        "summary totals cover the complete selected history."
+    ),
 )
 def get_manager_branch_cash_report(
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
     from_date: Annotated[date | None, Query()] = None,
     to_date: Annotated[date | None, Query()] = None,
+    all_dates: Annotated[
+        bool,
+        Query(description="Include all history; cannot be combined with date filters."),
+    ] = False,
     db: Session = Depends(get_db),
     manager: User = Depends(require_roles("BRANCH_MANAGER")),
 ):
@@ -579,6 +619,7 @@ def get_manager_branch_cash_report(
         offset,
         from_date,
         to_date,
+        all_dates,
     )
 
 

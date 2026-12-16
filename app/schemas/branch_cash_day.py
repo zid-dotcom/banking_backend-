@@ -239,6 +239,7 @@ class CollectionAgentCurrentCashDayOut(BaseModel):
 class BranchCashDayReportOut(BaseModel):
     from_date: date | None = None
     to_date: date | None = None
+    all_dates: bool = False
     total_cash_days: int
     total_accountant_approved_days: int
     total_accountant_pending_days: int

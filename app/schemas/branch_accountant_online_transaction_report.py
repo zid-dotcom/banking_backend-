@@ -63,6 +63,7 @@ class OnlineTransactionTypeSummaryOut(BaseModel):
 class BranchAccountantOnlineTransactionReportOut(BaseModel):
     from_date: date | None = None
     to_date: date | None = None
+    all_dates: bool = False
     total_transactions: int
     total_submitted_amount: Decimal
     total_credited_count: int

@@ -144,7 +144,13 @@ async def get_online_transaction_report(
     from_date: date | None,
     to_date: date | None,
     role_code: str = "BRANCH_ACCOUNTANT",
+    all_dates: bool = False,
 ) -> BranchAccountantOnlineTransactionReportOut:
+    if all_dates and (from_date is not None or to_date is not None):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "all_dates=true cannot be combined with from_date or to_date",
+        )
     _date_filter_error(from_date, to_date)
     branch = _branch_for_staff(db, staff, role_code)
     start, end = _date_bounds_utc(from_date, to_date)
@@ -325,6 +331,7 @@ async def get_online_transaction_report(
     return BranchAccountantOnlineTransactionReportOut(
         from_date=from_date,
         to_date=to_date,
+        all_dates=all_dates or (from_date is None and to_date is None),
         total_transactions=len(entries),
         total_submitted_amount=sum(
             (values["submitted_amount"] for values in totals.values()),
