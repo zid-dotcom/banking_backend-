@@ -24,6 +24,12 @@ class MemberActivationCodeOut(BaseModel):
     expires_at: datetime
 
 
+class MemberPasswordResetCodeOut(BaseModel):
+    member_code: str
+    reset_code: str
+    expires_at: datetime
+
+
 class MemberPasswordSetup(BaseModel):
     member_code: str = Field(min_length=1, max_length=40)
     activation_code: str = Field(min_length=16, max_length=100)
@@ -41,6 +47,39 @@ class MemberPasswordSetup(BaseModel):
     @field_validator("activation_code")
     @classmethod
     def normalize_activation_code(cls, value: str) -> str:
+        return value.strip()
+
+    @field_validator("password", "confirm_password")
+    @classmethod
+    def validate_password_byte_length(cls, value: str) -> str:
+        if len(value.encode("utf-8")) > 72:
+            raise ValueError("Password cannot exceed 72 UTF-8 bytes")
+        return value
+
+    @model_validator(mode="after")
+    def passwords_match(self) -> Self:
+        if self.password != self.confirm_password:
+            raise ValueError("Password and confirm_password must match")
+        return self
+
+
+class MemberPasswordReset(BaseModel):
+    member_code: str = Field(min_length=1, max_length=40)
+    reset_code: str = Field(min_length=16, max_length=100)
+    password: str = Field(min_length=8, max_length=72)
+    confirm_password: str = Field(min_length=8, max_length=72)
+
+    @field_validator("member_code")
+    @classmethod
+    def normalize_member_code(cls, value: str) -> str:
+        normalized = value.strip().upper()
+        if not normalized:
+            raise ValueError("Member code cannot be blank")
+        return normalized
+
+    @field_validator("reset_code")
+    @classmethod
+    def normalize_reset_code(cls, value: str) -> str:
         return value.strip()
 
     @field_validator("password", "confirm_password")
@@ -78,6 +117,11 @@ class MemberLoginRequest(BaseModel):
 
 
 class MemberPasswordSetupOut(BaseModel):
+    message: str
+    member_code: str
+
+
+class MemberPasswordResetOut(BaseModel):
     message: str
     member_code: str
 

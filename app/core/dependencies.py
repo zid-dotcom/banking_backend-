@@ -1,3 +1,5 @@
+from datetime import timezone
+
 import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -64,6 +66,21 @@ def get_current_member(
         or login.activated_at is None
     ):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Member account not allowed")
+    if (
+        login.activation_issued_at is not None
+        and login.activated_at is not None
+        and login.activation_issued_at > login.activated_at
+    ):
+        token_issued_at = payload.get("iat")
+        reset_time = login.updated_at.replace(tzinfo=timezone.utc).timestamp()
+        if (
+            not isinstance(token_issued_at, (int, float))
+            or token_issued_at < reset_time
+        ):
+            raise HTTPException(
+                status.HTTP_401_UNAUTHORIZED,
+                "Member session is no longer valid",
+            )
     application = db.get(MemberApplication, login.member_application_id)
     if (
         not application

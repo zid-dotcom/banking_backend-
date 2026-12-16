@@ -27,6 +27,7 @@ from app.services.branch_cash_day_common import (
     _open_day_for_branch,
     _verified_totals,
 )
+from app.services.branch_cash_day_scheduler import ensure_upcoming_sunday_holidays
 from app.services.cost_centre_service import lock_cost_centre_for_branch
 
 
@@ -41,6 +42,12 @@ def submit_opening(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "Opening cash can only be submitted for today's business date",
+        )
+    ensure_upcoming_sunday_holidays(db, business_date)
+    if business_date.weekday() == 6:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Sunday is automatically marked as a holiday; opening cash cannot be submitted",
         )
     existing_day = (
         db.query(BranchCashDay)

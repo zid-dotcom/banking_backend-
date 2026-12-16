@@ -18,6 +18,7 @@ def create_access_token(user_id: int, principal_type: str = "staff") -> str:
         {
             "sub": str(user_id),
             "exp": expire,
+            "iat": datetime.now(timezone.utc).timestamp(),
             "principal_type": principal_type,
         },
         SECRET_KEY,

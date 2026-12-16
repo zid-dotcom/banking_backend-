@@ -1,7 +1,12 @@
+import asyncio
+import logging
 import os
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.exc import SQLAlchemyError
+from app.core.database import SessionLocal
 from app.routers import (
     account_product_codes,
     account_applications,
@@ -32,6 +37,38 @@ from app.routers import (
     staff_applications,
     super_admin_directory,
 )
+from app.services.branch_cash_day_common import _business_today
+from app.services.branch_cash_day_scheduler import ensure_upcoming_sunday_holidays
+
+logger = logging.getLogger(__name__)
+
+
+def _ensure_today_sunday_holidays() -> None:
+    with SessionLocal() as db:
+        ensure_upcoming_sunday_holidays(db, _business_today())
+
+
+async def _sunday_holiday_worker() -> None:
+    while True:
+        try:
+            await asyncio.to_thread(_ensure_today_sunday_holidays)
+        except SQLAlchemyError:
+            logger.exception("Could not automatically mark Sunday branch holidays")
+        await asyncio.sleep(5 * 60)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    task = asyncio.create_task(_sunday_holiday_worker())
+    try:
+        yield
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
 
 tags_metadata = [
     {"name": "Public APIs", "description": "No login needed."},
@@ -57,6 +94,20 @@ tags_metadata = [
     {"name": "Cashier Investment Enrollment APIs", "description": "Record cash receipt for investment enrollments."},
     {"name": "Branch Accountant Investment Enrollment APIs", "description": "Verify cash for investment enrollments."},
     {"name": "Branch Manager Investment Enrollment APIs", "description": "Approve and activate investment enrollments."},
+    {
+        "name": "Branch Accountant Online Transaction Report APIs",
+        "description": (
+            "View online member-registration, Savings-opening, and share-purchase "
+            "payments for a date range with credited totals and workflow decisions."
+        ),
+    },
+    {
+        "name": "Branch Manager Online Transaction Report APIs",
+        "description": (
+            "View online member-registration, Savings-opening, and share-purchase "
+            "payments for a date range in the manager's branch."
+        ),
+    },
     {
         "name": "Branch Accountant Approved Member Directory APIs",
         "description": (
@@ -159,7 +210,7 @@ tags_metadata = [
     {"name": "Share Online Workflow APIs","description": "Branch Accountant and District Accountant verification and Branch Manager approval for online share purchases."},
 ]
 
-app = FastAPI(title="AFX Society ERP", openapi_tags=tags_metadata)
+app = FastAPI(title="AFX Society ERP", openapi_tags=tags_metadata, lifespan=lifespan)
 
 cors_origins = [
     origin.strip()

@@ -8,6 +8,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.core.access import is_office_active
 from app.core.security import hash_password, verify_password
 from app.models.account_application import SavingsAccountApplication
 from app.models.branch_cash_day import BranchCashTransaction
@@ -22,6 +23,9 @@ from app.models.user import User
 from app.schemas.member_auth import (
     MemberActivationCodeOut,
     MemberCurrentStatusOut,
+    MemberPasswordReset,
+    MemberPasswordResetCodeOut,
+    MemberPasswordResetOut,
     MemberPasswordSetup,
     MemberPasswordSetupOut,
     MemberSavingsAccountDetailsOut,
@@ -116,6 +120,84 @@ def issue_activation_code(
     )
 
 
+def issue_password_reset_code(
+    db: Session,
+    member_code: str,
+    issuer: User,
+) -> MemberPasswordResetCodeOut:
+    role = db.get(Role, issuer.role_id)
+    if not role or role.code not in {"BRANCH_MANAGER", "SUPER_ADMIN"}:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Only a Branch Manager can issue member password reset codes",
+        )
+
+    application = (
+        db.query(MemberApplication)
+        .filter(MemberApplication.member_code == member_code.strip().upper())
+        .with_for_update()
+        .first()
+    )
+    if (
+        not application
+        or application.application_status != "approved"
+        or not application.member_code
+    ):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Approved member not found")
+
+    if role.code == "BRANCH_MANAGER":
+        branch = db.get(Office, issuer.office_id)
+        if (
+            not branch
+            or branch.office_type != "branch"
+            or branch.id != application.branch_office_id
+            or not is_office_active(db, branch.id)
+        ):
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                "You can issue reset codes only for approved members in your active branch",
+            )
+
+    login = (
+        db.query(MemberLogin)
+        .filter(MemberLogin.member_application_id == application.id)
+        .with_for_update()
+        .first()
+    )
+    if (
+        not login
+        or login.password_hash is None
+        or login.activated_at is None
+    ):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "This member has not completed first-time password setup",
+        )
+
+    now = datetime.utcnow()
+    reset_code = secrets.token_urlsafe(18)
+    expires_at = now + ACTIVATION_CODE_LIFETIME
+    login.activation_code_hash = _code_hash(reset_code)
+    login.activation_expires_at = expires_at
+    login.activation_issued_by_user_id = issuer.id
+    login.activation_issued_at = now
+
+    try:
+        db.commit()
+    except SQLAlchemyError as exc:
+        db.rollback()
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "Could not issue member password reset code",
+        ) from exc
+
+    return MemberPasswordResetCodeOut(
+        member_code=application.member_code,
+        reset_code=reset_code,
+        expires_at=expires_at.replace(tzinfo=timezone.utc),
+    )
+
+
 def set_member_password(
     db: Session,
     data: MemberPasswordSetup,
@@ -193,6 +275,88 @@ def set_member_password(
 
     return MemberPasswordSetupOut(
         message="Password set successfully. Sign in using your member code and password.",
+        member_code=application.member_code,
+    )
+
+
+def reset_member_password(
+    db: Session,
+    data: MemberPasswordReset,
+) -> MemberPasswordResetOut:
+    application = (
+        db.query(MemberApplication)
+        .filter(MemberApplication.member_code == data.member_code)
+        .first()
+    )
+    if (
+        not application
+        or application.application_status != "approved"
+        or not application.member_code
+    ):
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Invalid reset details or member is not eligible",
+        )
+
+    login = (
+        db.query(MemberLogin)
+        .filter(MemberLogin.member_application_id == application.id)
+        .with_for_update()
+        .first()
+    )
+    now = datetime.utcnow()
+    supplied_hash = _code_hash(data.reset_code)
+    if (
+        not login
+        or login.password_hash is None
+        or login.activated_at is None
+        or login.activation_code_hash is None
+        or login.activation_expires_at is None
+        or login.activation_expires_at <= now
+        or not compare_digest(login.activation_code_hash, supplied_hash)
+    ):
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Invalid or expired reset code",
+        )
+
+    password_hash = hash_password(data.password)
+    try:
+        updated = (
+            db.query(MemberLogin)
+            .filter(
+                MemberLogin.id == login.id,
+                MemberLogin.password_hash.isnot(None),
+                MemberLogin.activated_at.isnot(None),
+                MemberLogin.activation_code_hash == supplied_hash,
+                MemberLogin.activation_expires_at > now,
+            )
+            .update(
+                {
+                    MemberLogin.password_hash: password_hash,
+                    MemberLogin.activation_code_hash: None,
+                    MemberLogin.activation_expires_at: None,
+                    MemberLogin.updated_at: now,
+                },
+                synchronize_session=False,
+            )
+        )
+        if updated != 1:
+            db.rollback()
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                "Invalid or expired reset code",
+            )
+        db.commit()
+    except SQLAlchemyError as exc:
+        db.rollback()
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "Could not reset member password",
+        ) from exc
+
+    return MemberPasswordResetOut(
+        message="Password reset successfully. Sign in using your member code and new password.",
         member_code=application.member_code,
     )
 

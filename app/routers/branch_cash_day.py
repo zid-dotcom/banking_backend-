@@ -25,13 +25,80 @@ from app.schemas.branch_cash_day import (
     BranchCashTransactionOut,
     CollectionAgentCurrentCashDayOut,
 )
+from app.schemas.branch_accountant_online_transaction_report import (
+    BranchAccountantOnlineTransactionReportOut,
+)
 from app.services import (
+    branch_accountant_online_transaction_service,
     branch_cash_day_report_service,
     branch_cash_day_service,
     branch_cash_transaction_service,
 )
 
 router = APIRouter()
+
+
+@router.get(
+    "/accountant/online-transactions/report",
+    response_model=BranchAccountantOnlineTransactionReportOut,
+    response_model_exclude_none=True,
+    tags=["Branch Accountant Online Transaction Report APIs"],
+    summary="Report online member, Savings, and share payments by date",
+    description=(
+        "Date filters apply to the transaction submission date in Asia/Kolkata. "
+        "Credited totals include payments whose latest Branch or District "
+        "Accountant credit decision is credited. Branch Manager approval is "
+        "reported separately and is not required for the credited totals."
+    ),
+)
+async def get_branch_accountant_online_transaction_report(
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    from_date: Annotated[date | None, Query()] = None,
+    to_date: Annotated[date | None, Query()] = None,
+    db: Session = Depends(get_db),
+    accountant: User = Depends(require_roles("BRANCH_ACCOUNTANT")),
+):
+    return await branch_accountant_online_transaction_service.get_online_transaction_report(
+        db,
+        accountant,
+        limit,
+        offset,
+        from_date,
+        to_date,
+    )
+
+
+@router.get(
+    "/branch-manager/online-transactions/report",
+    response_model=BranchAccountantOnlineTransactionReportOut,
+    response_model_exclude_none=True,
+    tags=["Branch Manager Online Transaction Report APIs"],
+    summary="Report online member, Savings, and share payments by date",
+    description=(
+        "Date filters apply to the transaction submission date in Asia/Kolkata. "
+        "Credited totals include payments whose latest Branch or District "
+        "Accountant credit decision is credited. Branch Manager approval is "
+        "reported separately and is not required for the credited totals."
+    ),
+)
+async def get_branch_manager_online_transaction_report(
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    from_date: Annotated[date | None, Query()] = None,
+    to_date: Annotated[date | None, Query()] = None,
+    db: Session = Depends(get_db),
+    manager: User = Depends(require_roles("BRANCH_MANAGER")),
+):
+    return await branch_accountant_online_transaction_service.get_online_transaction_report(
+        db,
+        manager,
+        limit,
+        offset,
+        from_date,
+        to_date,
+        role_code="BRANCH_MANAGER",
+    )
 
 
 @router.post(

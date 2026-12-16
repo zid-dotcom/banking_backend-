@@ -16,6 +16,7 @@ class ApprovedMemberSummaryOut(BaseModel):
     full_name: str
     phone: str
     approved_at: datetime | None
+    member_password_set: bool
 
 
 class ApprovedMemberListOut(BaseModel):
@@ -27,6 +28,7 @@ class ApprovedMemberListOut(BaseModel):
 
 class ApprovedMemberProfileOut(MemberProfileOut):
     member_id: int
+    member_password_set: bool
 
 
 class ApprovedMemberSavingsOut(BaseModel):

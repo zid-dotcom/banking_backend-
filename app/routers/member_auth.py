@@ -13,6 +13,9 @@ from app.schemas.member_auth import (
     MemberLoginRequest,
     MemberLoginResponse,
     MemberProfileOut,
+    MemberPasswordReset,
+    MemberPasswordResetCodeOut,
+    MemberPasswordResetOut,
     MemberSavingsAccountDetailsOut,
     MemberSharesOut,
     MemberPasswordSetup,
@@ -45,6 +48,29 @@ def issue_member_activation_code(
 
 
 @router.post(
+    "/password-reset-code",
+    response_model=MemberPasswordResetCodeOut,
+    status_code=status.HTTP_201_CREATED,
+    tags=["Member Authentication APIs"],
+    summary="Issue a one-time password reset code for an approved member",
+    description=(
+        "Branch Managers can issue a code only for an approved member in their "
+        "branch. The code is shown once and expires after 24 hours."
+    ),
+)
+def issue_member_password_reset_code(
+    data: MemberActivationCodeRequest,
+    db: Session = Depends(get_db),
+    issuer: User = Depends(require_roles("BRANCH_MANAGER")),
+):
+    return member_auth_service.issue_password_reset_code(
+        db,
+        data.member_code,
+        issuer,
+    )
+
+
+@router.post(
     "/set-password",
     response_model=MemberPasswordSetupOut,
     status_code=status.HTTP_201_CREATED,
@@ -56,6 +82,19 @@ def set_member_password(
     db: Session = Depends(get_db),
 ):
     return member_auth_service.set_member_password(db, data)
+
+
+@router.post(
+    "/reset-password",
+    response_model=MemberPasswordResetOut,
+    tags=["Member Authentication APIs"],
+    summary="Reset a member password with a one-time reset code",
+)
+def reset_member_password(
+    data: MemberPasswordReset,
+    db: Session = Depends(get_db),
+):
+    return member_auth_service.reset_member_password(db, data)
 
 
 @router.post(

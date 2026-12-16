@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.core.access import is_office_active
 from app.models.member_application import MemberApplication
+from app.models.member_login import MemberLogin
 from app.models.office import Office
 from app.models.user import User
 from app.schemas.branch_manager_member_directory import (
@@ -94,6 +95,20 @@ def list_approved_members_for_branch(
         .limit(limit)
         .all()
     )
+    member_ids = [member.id for member in members]
+    logins = (
+        db.query(MemberLogin)
+        .filter(MemberLogin.member_application_id.in_(member_ids))
+        .all()
+        if member_ids
+        else []
+    )
+    password_set_by_member_id = {
+        login.member_application_id: (
+            login.password_hash is not None and login.activated_at is not None
+        )
+        for login in logins
+    }
     return ApprovedMemberListOut(
         items=[
             ApprovedMemberSummaryOut(
@@ -103,6 +118,10 @@ def list_approved_members_for_branch(
                 full_name=member.full_name,
                 phone=member.phone,
                 approved_at=member.approved_at,
+                member_password_set=password_set_by_member_id.get(
+                    member.id,
+                    False,
+                ),
             )
             for member in members
         ],
@@ -147,9 +166,19 @@ async def approved_member_profile_out(
     member: MemberApplication,
 ) -> ApprovedMemberProfileOut:
     profile = await member_auth_service.member_profile_out(db, member)
+    login = (
+        db.query(MemberLogin)
+        .filter(MemberLogin.member_application_id == member.id)
+        .first()
+    )
     return ApprovedMemberProfileOut(
         **profile.model_dump(),
         member_id=member.id,
+        member_password_set=(
+            login is not None
+            and login.password_hash is not None
+            and login.activated_at is not None
+        ),
     )
 
 
