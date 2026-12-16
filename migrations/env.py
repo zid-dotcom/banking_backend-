@@ -15,6 +15,9 @@ from app.models.branch_cash_day import (  # noqa: F401
     BranchCashDayAudit,
     BranchCashTransaction,
 )
+from app.models.branch_savings_withdrawal_limit import (  # noqa: F401
+    BranchSavingsWithdrawalLimit,
+)
 from app.models.cost_centre import CostCentre  # noqa: F401
 from app.models.account_application import (  # noqa: F401
     FixedDepositAccountApplication,

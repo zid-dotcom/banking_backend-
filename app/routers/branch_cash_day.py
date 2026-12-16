@@ -28,11 +28,16 @@ from app.schemas.branch_cash_day import (
 from app.schemas.branch_accountant_online_transaction_report import (
     BranchAccountantOnlineTransactionReportOut,
 )
+from app.schemas.branch_savings_withdrawal_limit import (
+    BranchSavingsWithdrawalLimitOut,
+    BranchSavingsWithdrawalLimitSet,
+)
 from app.services import (
     branch_accountant_online_transaction_service,
     branch_cash_day_report_service,
     branch_cash_day_service,
     branch_cash_transaction_service,
+    branch_savings_withdrawal_limit_service,
 )
 
 router = APIRouter()
@@ -112,6 +117,40 @@ async def get_branch_manager_online_transaction_report(
         to_date,
         role_code="BRANCH_MANAGER",
         all_dates=all_dates,
+    )
+
+
+@router.get(
+    "/branch-manager/savings/daily-withdrawal-limit",
+    response_model=BranchSavingsWithdrawalLimitOut,
+    tags=["Branch Manager Savings Withdrawal Limit APIs"],
+    summary="Get the branch's daily per-member Savings withdrawal limit",
+)
+def get_branch_manager_daily_savings_withdrawal_limit(
+    db: Session = Depends(get_db),
+    manager: User = Depends(require_roles("BRANCH_MANAGER")),
+):
+    return branch_savings_withdrawal_limit_service.get_manager_daily_withdrawal_limit(
+        db,
+        manager,
+    )
+
+
+@router.put(
+    "/branch-manager/savings/daily-withdrawal-limit",
+    response_model=BranchSavingsWithdrawalLimitOut,
+    tags=["Branch Manager Savings Withdrawal Limit APIs"],
+    summary="Set or update the branch's daily per-member Savings withdrawal limit",
+)
+def set_branch_manager_daily_savings_withdrawal_limit(
+    data: BranchSavingsWithdrawalLimitSet,
+    db: Session = Depends(get_db),
+    manager: User = Depends(require_roles("BRANCH_MANAGER")),
+):
+    return branch_savings_withdrawal_limit_service.set_manager_daily_withdrawal_limit(
+        db,
+        manager,
+        data,
     )
 
 

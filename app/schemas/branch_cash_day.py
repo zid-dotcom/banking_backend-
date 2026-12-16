@@ -143,16 +143,6 @@ class BranchCashDayClosingDecision(BaseModel):
         return self
 
 
-class BranchCashDayAuditOut(BaseModel):
-    event_type: str
-    actor_user_id: int
-    actor_name: str
-    actor_role: str
-    occurred_at: datetime
-    transaction_id: int | None = None
-    note: str | None = None
-
-
 class BranchCashTransactionOut(BaseModel):
     id: int
     transaction_code: str
@@ -219,7 +209,6 @@ class BranchCashDayOut(BaseModel):
     closing_approved_at: datetime | None = None
     holiday_reason: str | None = None
     transactions: list[BranchCashTransactionOut] = Field(default_factory=list)
-    workflow_audit: list[BranchCashDayAuditOut] = Field(default_factory=list)
     created_at: datetime
 
 

@@ -1,14 +1,17 @@
 from datetime import datetime
+from decimal import Decimal
 from uuid import uuid4
 
 from fastapi import HTTPException, status
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.models.branch_cash_day import BranchCashTransaction
+from app.models.branch_cash_day import BranchCashDay, BranchCashTransaction
+from app.models.branch_savings_withdrawal_limit import BranchSavingsWithdrawalLimit
 from app.models.investment_enrollment import InvestmentEnrollment
+from app.models.member_application import MemberApplication
 from app.models.savings_account import SavingsAccount
 from app.models.savings_scheme import SavingsScheme
-from app.models.member_application import MemberApplication
 from app.models.office import Office
 from app.models.user import User
 from app.schemas.branch_cash_day import (
@@ -189,6 +192,57 @@ def submit_cashier_savings_transaction(
             status.HTTP_404_NOT_FOUND,
             "Savings account was not found in your branch",
         )
+    if data.transaction_type == "withdrawal":
+        member = (
+            db.query(MemberApplication)
+            .filter(MemberApplication.id == account.member_application_id)
+            .with_for_update()
+            .first()
+        )
+        if member is None:
+            raise HTTPException(
+                status.HTTP_500_INTERNAL_SERVER_ERROR,
+                "Savings account references a missing member",
+            )
+        withdrawal_limit = (
+            db.query(BranchSavingsWithdrawalLimit)
+            .filter(BranchSavingsWithdrawalLimit.branch_office_id == branch.id)
+            .first()
+        )
+        if withdrawal_limit is not None:
+            already_withdrawn = (
+                db.query(
+                    func.coalesce(func.sum(BranchCashTransaction.amount), 0)
+                )
+                .join(
+                    BranchCashDay,
+                    BranchCashDay.id == BranchCashTransaction.cash_day_id,
+                )
+                .join(
+                    SavingsAccount,
+                    SavingsAccount.id == BranchCashTransaction.savings_account_id,
+                )
+                .filter(
+                    BranchCashDay.branch_office_id == branch.id,
+                    BranchCashDay.business_date == cash_day.business_date,
+                    BranchCashTransaction.transaction_type == "withdrawal",
+                    BranchCashTransaction.status == "verified",
+                    SavingsAccount.member_application_id == member.id,
+                )
+                .scalar()
+            )
+            already_withdrawn = Decimal(already_withdrawn or 0)
+            remaining = withdrawal_limit.daily_limit - already_withdrawn
+            if already_withdrawn + data.amount > withdrawal_limit.daily_limit:
+                raise HTTPException(
+                    status.HTTP_409_CONFLICT,
+                    (
+                        "Daily Savings withdrawal limit exceeded. "
+                        f"Limit: {withdrawal_limit.daily_limit:.2f}; "
+                        f"already withdrawn: {already_withdrawn:.2f}; "
+                        f"remaining: {max(remaining, Decimal('0.00')):.2f}."
+                    ),
+                )
     if data.transaction_type == "deposit":
         account.balance += data.amount
     else:

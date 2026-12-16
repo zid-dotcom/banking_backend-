@@ -24,7 +24,6 @@ from app.models.savings_scheme import SavingsScheme
 from app.models.share import Share
 from app.models.user import User
 from app.schemas.branch_cash_day import (
-    BranchCashDayAuditOut,
     BranchCashDayOut,
     BranchCashDayReportOut,
     BranchCashTransactionOut,
@@ -67,22 +66,6 @@ def _actor_name(db: Session, user_id: int | None) -> str | None:
             "Cash-day record references a missing user",
         )
     return user.full_name
-
-
-def _actor_role(db: Session, user_id: int) -> str:
-    user = db.get(User, user_id)
-    if not user:
-        raise HTTPException(
-            status.HTTP_500_INTERNAL_SERVER_ERROR,
-            "Cash-day audit references a missing user",
-        )
-    role = db.get(Role, user.role_id)
-    if not role:
-        raise HTTPException(
-            status.HTTP_500_INTERNAL_SERVER_ERROR,
-            "Cash-day audit references a user without a role",
-        )
-    return role.code
 
 
 def _add_audit(
@@ -364,12 +347,6 @@ def _day_out(db: Session, cash_day: BranchCashDay) -> BranchCashDayOut:
         and cash_day.status != "holiday"
         else None
     )
-    audits = (
-        db.query(BranchCashDayAudit)
-        .filter(BranchCashDayAudit.cash_day_id == cash_day.id)
-        .order_by(BranchCashDayAudit.id)
-        .all()
-    )
     if cash_day.status == "open" and cash_day.closing_submitted_at is not None:
         accountant_approval_status = "returned_for_correction"
     else:
@@ -419,18 +396,6 @@ def _day_out(db: Session, cash_day: BranchCashDay) -> BranchCashDayOut:
         transactions=[
             _transaction_out(db, transaction)
             for transaction in transactions
-        ],
-        workflow_audit=[
-            BranchCashDayAuditOut(
-                event_type=audit.event_type,
-                actor_user_id=audit.actor_user_id,
-                actor_name=_actor_name(db, audit.actor_user_id) or "",
-                actor_role=_actor_role(db, audit.actor_user_id),
-                occurred_at=audit.occurred_at,
-                transaction_id=audit.transaction_id,
-                note=audit.note,
-            )
-            for audit in audits
         ],
         created_at=cash_day.created_at,
     )
