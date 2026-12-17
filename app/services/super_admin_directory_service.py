@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.access import is_office_active
 from app.models.account_application import SavingsAccountApplication
 from app.models.member_application import MemberApplication
+from app.models.member_login import MemberLogin
 from app.models.office import Office
 from app.models.savings_account import SavingsAccount
 from app.models.savings_scheme import SavingsScheme
@@ -18,11 +19,18 @@ from app.schemas.super_admin_directory import (
     PaginatedResponse,
     SuperAdminApprovedMemberDetailOut,
     SuperAdminApprovedMemberReferralOut,
-    SuperAdminApprovedMemberSummaryOut,
     SuperAdminApprovedSavingsOut,
     SuperAdminApprovedShareOut,
 )
-from app.schemas.member_registration import RegisteredByOut
+from app.schemas.branch_manager_member_directory import (
+    ApprovedMemberListOut,
+    ApprovedMemberProfileOut,
+    ApprovedMemberSavingsOut,
+    ApprovedMemberSummaryOut,
+)
+from app.schemas.member_auth import MemberSharesOut
+from app.schemas.investment_enrollment import InvestmentEnrollmentOut
+from app.services import branch_manager_member_directory_service
 from app.services import member_registration_service
 
 logger = logging.getLogger(__name__)
@@ -73,15 +81,15 @@ def list_approved_member_summaries(
     search: str | None,
     limit: int,
     offset: int,
-) -> PaginatedResponse[SuperAdminApprovedMemberSummaryOut]:
+) -> ApprovedMemberListOut:
     branch_id = _branch_id(db, branch_code)
     pattern = _search_pattern(search)
     query = (
-        db.query(MemberApplication, Office, User)
+        db.query(MemberApplication)
         .join(Office, Office.id == MemberApplication.branch_office_id)
-        .outerjoin(User, User.id == MemberApplication.referred_by_user_id)
         .filter(
             MemberApplication.application_status == "approved",
+            MemberApplication.member_code.isnot(None),
             Office.office_type == "branch",
         )
     )
@@ -94,16 +102,11 @@ def list_approved_member_summaries(
                 MemberApplication.member_code.ilike(pattern, escape="\\"),
                 MemberApplication.full_name.ilike(pattern, escape="\\"),
                 MemberApplication.phone.ilike(pattern, escape="\\"),
-                MemberApplication.referral_code.ilike(pattern, escape="\\"),
-                MemberApplication.registered_by_referral_code.ilike(
-                    pattern,
-                    escape="\\",
-                ),
             )
         )
 
     total = query.count()
-    rows = (
+    members = (
         query.order_by(
             MemberApplication.approved_at.desc(),
             MemberApplication.id.desc(),
@@ -112,38 +115,111 @@ def list_approved_member_summaries(
         .limit(limit)
         .all()
     )
-    return PaginatedResponse(
+    member_ids = [member.id for member in members]
+    logins = (
+        db.query(MemberLogin)
+        .filter(MemberLogin.member_application_id.in_(member_ids))
+        .all()
+        if member_ids
+        else []
+    )
+    password_set_by_member_id = {
+        login.member_application_id: (
+            login.password_hash is not None and login.activated_at is not None
+        )
+        for login in logins
+    }
+    return ApprovedMemberListOut(
         items=[
-            SuperAdminApprovedMemberSummaryOut(
-                application_code=application.application_code,
-                member_code=application.member_code,
-                full_name=application.full_name,
-                phone=application.phone,
-                branch_code=branch.code,
-                branch_name=branch.name,
-                registered_by=(
-                    RegisteredByOut(
-                        referral_code=application.registered_by_referral_code,
-                        staff_code=application.registered_by_staff_code or "",
-                        name=application.registered_by_name,
-                        role=application.registered_by_role or "",
-                    )
-                    if application.registered_by_name
-                    else None
+            ApprovedMemberSummaryOut(
+                member_id=member.id,
+                application_code=member.application_code,
+                member_code=member.member_code,
+                full_name=member.full_name,
+                phone=member.phone,
+                approved_at=member.approved_at,
+                member_password_set=password_set_by_member_id.get(
+                    member.id,
+                    False,
                 ),
-                referral_code=application.referral_code,
-                referral_person_name=referrer.full_name if referrer else None,
-                payment_method=application.payment_method,
-                payment_status=application.payment_status,
-                application_status=application.application_status,
-                approved_at=application.approved_at,
-                created_at=application.created_at,
             )
-            for application, branch, referrer in rows
+            for member in members
         ],
         total=total,
         limit=limit,
         offset=offset,
+    )
+
+
+def _approved_member_for_super_admin(
+    db: Session,
+    member_id: int,
+    branch_code: str | None,
+) -> MemberApplication:
+    branch_id = _branch_id(db, branch_code)
+    query = (
+        db.query(MemberApplication)
+        .join(Office, Office.id == MemberApplication.branch_office_id)
+        .filter(
+            MemberApplication.id == member_id,
+            MemberApplication.application_status == "approved",
+            MemberApplication.member_code.isnot(None),
+            Office.office_type == "branch",
+        )
+    )
+    if branch_id is not None:
+        query = query.filter(Office.id == branch_id)
+    member = query.first()
+    if member is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Approved member not found")
+    return member
+
+
+async def get_approved_member_profile(
+    db: Session,
+    member_id: int,
+    branch_code: str | None,
+) -> ApprovedMemberProfileOut:
+    member = _approved_member_for_super_admin(db, member_id, branch_code)
+    return await branch_manager_member_directory_service.approved_member_profile_out(
+        db,
+        member,
+    )
+
+
+async def get_approved_member_savings(
+    db: Session,
+    member_id: int,
+    branch_code: str | None,
+) -> ApprovedMemberSavingsOut:
+    member = _approved_member_for_super_admin(db, member_id, branch_code)
+    return await branch_manager_member_directory_service.approved_member_savings_out(
+        db,
+        member,
+    )
+
+
+async def get_approved_member_shares(
+    db: Session,
+    member_id: int,
+    branch_code: str | None,
+) -> MemberSharesOut:
+    member = _approved_member_for_super_admin(db, member_id, branch_code)
+    return await branch_manager_member_directory_service.approved_member_shares_out(
+        db,
+        member,
+    )
+
+
+async def get_approved_member_investments(
+    db: Session,
+    member_id: int,
+    branch_code: str | None,
+) -> list[InvestmentEnrollmentOut]:
+    member = _approved_member_for_super_admin(db, member_id, branch_code)
+    return await branch_manager_member_directory_service.approved_member_investments_out(
+        db,
+        member,
     )
 
 
@@ -236,7 +312,7 @@ async def get_approved_member_detail(
     )
     if application is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Approved member not found")
-    aadhaar_number, pan_last4 = member_registration_service._pending_member_numbers(
+    aadhaar_number, _, pan_last4 = member_registration_service._pending_member_numbers(
         application
     )
     branch_code = members[0].branch_code

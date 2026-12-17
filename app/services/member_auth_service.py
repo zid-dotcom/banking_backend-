@@ -36,7 +36,10 @@ from app.schemas.member_auth import (
 )
 from app.schemas.investment_enrollment import InvestmentEnrollmentOut
 from app.services import investment_enrollment_service
-from app.services.member_registration_service import _pending_member_numbers
+from app.services.member_registration_service import (
+    _pending_member_numbers,
+    _pending_nominee_numbers,
+)
 from app.services.object_storage_service import create_private_download_url
 
 ACTIVATION_CODE_LIFETIME = timedelta(hours=24)
@@ -414,7 +417,12 @@ async def member_profile_out(
             status.HTTP_500_INTERNAL_SERVER_ERROR,
             "Approved member has no member code",
         )
-    aadhaar_number, pan_last4 = _pending_member_numbers(application)
+    aadhaar_number, pan_number, pan_last4 = _pending_member_numbers(application)
+    (
+        nominee_aadhaar_number,
+        nominee_pan_number,
+        nominee_pan_last4,
+    ) = _pending_nominee_numbers(application)
     return MemberProfileOut(
         application_code=application.application_code,
         member_code=application.member_code,
@@ -426,6 +434,7 @@ async def member_profile_out(
         referral_code=application.referral_code,
         aadhaar_number=aadhaar_number,
         aadhaar_last4=application.aadhaar_last4,
+        pan_number=pan_number,
         pan_last4=pan_last4,
         aadhaar_front_url=await create_private_download_url(
             application.aadhaar_front_key
@@ -433,9 +442,34 @@ async def member_profile_out(
         aadhaar_back_url=await create_private_download_url(
             application.aadhaar_back_key
         ),
+        member_photo_url=(
+            await create_private_download_url(application.member_photo_key)
+            if application.member_photo_key
+            else None
+        ),
+        member_signature_url=(
+            await create_private_download_url(application.member_signature_key)
+            if application.member_signature_key
+            else None
+        ),
         nominee_name=application.nominee_name,
         nominee_relationship=application.nominee_relationship,
         nominee_phone=application.nominee_phone,
+        nominee_date_of_birth=application.nominee_date_of_birth,
+        nominee_aadhaar_number=nominee_aadhaar_number,
+        nominee_aadhaar_last4=application.nominee_aadhaar_last4,
+        nominee_pan_number=nominee_pan_number,
+        nominee_aadhaar_front_url=(
+            await create_private_download_url(application.nominee_aadhaar_front_key)
+            if application.nominee_aadhaar_front_key
+            else None
+        ),
+        nominee_aadhaar_back_url=(
+            await create_private_download_url(application.nominee_aadhaar_back_key)
+            if application.nominee_aadhaar_back_key
+            else None
+        ),
+        nominee_pan_last4=nominee_pan_last4,
         payment_method=application.payment_method,
         payment_status=application.payment_status,
         payment_transaction_id=application.payment_transaction_id,

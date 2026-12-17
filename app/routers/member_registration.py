@@ -46,23 +46,61 @@ def get_member_registration_office_options(
     response_model=MemberApplicationSubmissionOut,
     status_code=status.HTTP_201_CREATED,
     tags=["Member Registration - Shared Staff APIs"],
+    summary="Submit a member registration application",
+    description=(
+        "The member must be at least 18 years old. Aadhaar, member photo, signature, "
+        "and nominee Aadhaar images are required. Nominee name, relationship, date "
+        "of birth, phone, and Aadhaar number are required; nominee PAN is optional. "
+        "For online payment, also provide a transaction ID and payment screenshot."
+    ),
 )
 async def submit_member_application(
     full_name: Annotated[str, Form(min_length=2, max_length=150)],
     phone: Annotated[str, Form(min_length=7, max_length=16)],
     address: Annotated[str, Form(min_length=5, max_length=2000)],
     aadhaar_number: Annotated[str, Form(pattern=r"^\d{12}$")],
-    aadhaar_front: Annotated[UploadFile, File()],
-    aadhaar_back: Annotated[UploadFile, File()],
+    aadhaar_front: Annotated[
+        UploadFile,
+        File(description="Member Aadhaar front image"),
+    ],
+    aadhaar_back: Annotated[
+        UploadFile,
+        File(description="Member Aadhaar back image"),
+    ],
+    date_of_birth: Annotated[
+        str,
+        Form(max_length=10, description="YYYY-MM-DD; member must be at least 18"),
+    ],
+    member_photo: Annotated[
+        UploadFile,
+        File(description="Member passport-size photo; PNG, JPEG, or WebP, max 5 MB"),
+    ],
+    member_signature: Annotated[
+        UploadFile,
+        File(description="Member signature image; PNG, JPEG, or WebP, max 5 MB"),
+    ],
+    nominee_name: Annotated[str, Form(min_length=2, max_length=150)],
+    nominee_relationship: Annotated[str, Form(min_length=1, max_length=60)],
+    nominee_date_of_birth: Annotated[
+        str,
+        Form(max_length=10, description="Nominee date of birth in YYYY-MM-DD format"),
+    ],
+    nominee_phone: Annotated[str, Form(min_length=7, max_length=16)],
+    nominee_aadhaar_number: Annotated[str, Form(pattern=r"^\d{12}$")],
+    nominee_aadhaar_front: Annotated[
+        UploadFile,
+        File(description="Nominee Aadhaar front image; PNG, JPEG, or WebP, max 5 MB"),
+    ],
+    nominee_aadhaar_back: Annotated[
+        UploadFile,
+        File(description="Nominee Aadhaar back image; PNG, JPEG, or WebP, max 5 MB"),
+    ],
     payment_method: Annotated[Literal["online", "cash"], Form()] = "online",
     payment_transaction_id: Annotated[str | None, Form(min_length=3, max_length=120)] = None,
     payment_screenshot: Annotated[UploadFile | None, File()] = None,
-    date_of_birth: Annotated[str | None, Form(max_length=10)] = None,
     email: Annotated[str | None, Form(max_length=254)] = None,
     pan_number: Annotated[str | None, Form(max_length=10)] = None,
-    nominee_name: Annotated[str | None, Form(max_length=150)] = None,
-    nominee_relationship: Annotated[str | None, Form(max_length=60)] = None,
-    nominee_phone: Annotated[str | None, Form(min_length=7, max_length=16)] = None,
+    nominee_pan_number: Annotated[str | None, Form(max_length=10)] = None,
     referral_code: Annotated[str | None, Form(min_length=4, max_length=20)] = None,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
@@ -80,7 +118,10 @@ async def submit_member_application(
                 "pan_number": pan_number,
                 "nominee_name": nominee_name,
                 "nominee_relationship": nominee_relationship,
+                "nominee_date_of_birth": nominee_date_of_birth,
                 "nominee_phone": nominee_phone,
+                "nominee_aadhaar_number": nominee_aadhaar_number,
+                "nominee_pan_number": nominee_pan_number,
                 "referral_code": referral_code,
                 "payment_transaction_id": payment_transaction_id,
             }
@@ -93,6 +134,10 @@ async def submit_member_application(
         data,
         aadhaar_front,
         aadhaar_back,
+        member_photo,
+        member_signature,
+        nominee_aadhaar_front,
+        nominee_aadhaar_back,
         payment_screenshot,
         submitted_by=user,
     )

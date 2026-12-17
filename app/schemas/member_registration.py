@@ -2,6 +2,7 @@ import re
 from datetime import datetime, date
 from decimal import Decimal
 from typing import Literal, Self
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -22,15 +23,18 @@ class MemberApplicationSubmission(BaseModel):
 
     payment_method: Literal["online", "cash"] = "online"
     full_name: str = Field(min_length=2, max_length=150)
-    date_of_birth: str | None = Field(default=None, max_length=10)
+    date_of_birth: str = Field(max_length=10)
     phone: str = Field(min_length=7, max_length=16)
     email: str | None = Field(default=None, max_length=254)
     address: str = Field(min_length=5, max_length=2000)
     aadhaar_number: str = Field(pattern=r"^\d{12}$")
     pan_number: str | None = Field(default=None, max_length=10)
-    nominee_name: str | None = Field(default=None, max_length=150)
-    nominee_relationship: str | None = Field(default=None, max_length=60)
-    nominee_phone: str | None = Field(default=None, min_length=7, max_length=16)
+    nominee_name: str = Field(min_length=2, max_length=150)
+    nominee_relationship: str = Field(min_length=1, max_length=60)
+    nominee_date_of_birth: str = Field(max_length=10)
+    nominee_phone: str = Field(min_length=7, max_length=16)
+    nominee_aadhaar_number: str = Field(pattern=r"^\d{12}$")
+    nominee_pan_number: str | None = Field(default=None, max_length=10)
     referral_code: str | None = Field(default=None, min_length=4, max_length=20)
     payment_transaction_id: str | None = Field(default=None, min_length=3, max_length=120)
 
@@ -38,9 +42,7 @@ class MemberApplicationSubmission(BaseModel):
         "date_of_birth",
         "email",
         "pan_number",
-        "nominee_name",
-        "nominee_relationship",
-        "nominee_phone",
+        "nominee_pan_number",
         "referral_code",
         mode="before",
     )
@@ -64,17 +66,33 @@ class MemberApplicationSubmission(BaseModel):
 
     @field_validator("date_of_birth")
     @classmethod
-    def validate_date_of_birth(cls, value: str | None) -> str | None:
-        if value is not None:
-            try:
-                parsed_date = date.fromisoformat(value)
-            except ValueError as exc:
-                raise ValueError("date_of_birth must use YYYY-MM-DD format") from exc
-            if parsed_date > date.today():
-                raise ValueError("date_of_birth cannot be in the future")
+    def validate_date_of_birth(cls, value: str) -> str:
+        try:
+            parsed_date = date.fromisoformat(value)
+        except ValueError as exc:
+            raise ValueError("date_of_birth must use YYYY-MM-DD format") from exc
+        today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
+        age = today.year - parsed_date.year - (
+            (today.month, today.day) < (parsed_date.month, parsed_date.day)
+        )
+        if age < 18:
+            raise ValueError("Member must be at least 18 years old")
         return value
 
-    @field_validator("pan_number")
+    @field_validator("nominee_date_of_birth")
+    @classmethod
+    def validate_nominee_date_of_birth(cls, value: str) -> str:
+        try:
+            parsed_date = date.fromisoformat(value)
+        except ValueError as exc:
+            raise ValueError(
+                "nominee_date_of_birth must use YYYY-MM-DD format"
+            ) from exc
+        if parsed_date > datetime.now(ZoneInfo("Asia/Kolkata")).date():
+            raise ValueError("nominee_date_of_birth cannot be in the future")
+        return value
+
+    @field_validator("pan_number", "nominee_pan_number")
     @classmethod
     def validate_pan(cls, value: str | None) -> str | None:
         if value is not None:
@@ -99,9 +117,9 @@ class MemberApplicationSubmission(BaseModel):
             self.nominee_relationship,
             self.nominee_phone,
         )
-        if any(nominee_fields) and not all(nominee_fields):
+        if not all(nominee_fields):
             raise ValueError(
-                "Provide nominee_name, nominee_relationship, and nominee_phone together"
+                "Nominee name, relationship, and phone are required"
             )
         if self.payment_method == "online" and not self.payment_transaction_id:
             raise ValueError("payment_transaction_id is required for online payments")
@@ -186,9 +204,12 @@ class PendingPaymentApplicationOut(BaseModel):
     address: str
     aadhaar_number: str
     aadhaar_last4: str
+    pan_number: str | None = None
     pan_last4: str | None = None
     aadhaar_front_url: str
     aadhaar_back_url: str
+    member_photo_url: str | None = None
+    member_signature_url: str | None = None
     payment_transaction_id: str
     membership_fee: Decimal
     registration_shares: InitialRegistrationSharesOut | None = None
@@ -199,6 +220,13 @@ class PendingPaymentApplicationOut(BaseModel):
     nominee_name: str | None = None
     nominee_relationship: str | None = None
     nominee_phone: str | None = None
+    nominee_date_of_birth: date | None = None
+    nominee_aadhaar_number: str | None = None
+    nominee_aadhaar_last4: str | None = None
+    nominee_pan_number: str | None = None
+    nominee_aadhaar_front_url: str | None = None
+    nominee_aadhaar_back_url: str | None = None
+    nominee_pan_last4: str | None = None
     referral_code: str | None
     referral_person_name: str | None
     registered_by: RegisteredByOut | None = None
@@ -240,13 +268,23 @@ class PendingCashApplicationOut(BaseModel):
     address: str
     aadhaar_number: str
     aadhaar_last4: str
+    pan_number: str | None = None
     pan_last4: str | None = None
     aadhaar_front_url: str
     aadhaar_back_url: str
+    member_photo_url: str | None = None
+    member_signature_url: str | None = None
     payment_screenshot_url: str | None = None
     nominee_name: str | None = None
     nominee_relationship: str | None = None
     nominee_phone: str | None = None
+    nominee_date_of_birth: date | None = None
+    nominee_aadhaar_number: str | None = None
+    nominee_aadhaar_last4: str | None = None
+    nominee_pan_number: str | None = None
+    nominee_aadhaar_front_url: str | None = None
+    nominee_aadhaar_back_url: str | None = None
+    nominee_pan_last4: str | None = None
     membership_fee: Decimal
     registration_shares: InitialRegistrationSharesOut | None = None
     total_due: Decimal
@@ -315,9 +353,12 @@ class PendingManagerApprovalOut(BaseModel):
     address: str
     aadhaar_number: str
     aadhaar_last4: str
+    pan_number: str | None = None
     pan_last4: str | None = None
     aadhaar_front_url: str
     aadhaar_back_url: str
+    member_photo_url: str | None = None
+    member_signature_url: str | None = None
     payment_transaction_id: str | None
     payment_screenshot_url: str | None = None
     membership_fee: Decimal
@@ -327,6 +368,13 @@ class PendingManagerApprovalOut(BaseModel):
     nominee_name: str | None = None
     nominee_relationship: str | None = None
     nominee_phone: str | None = None
+    nominee_date_of_birth: date | None = None
+    nominee_aadhaar_number: str | None = None
+    nominee_aadhaar_last4: str | None = None
+    nominee_pan_number: str | None = None
+    nominee_aadhaar_front_url: str | None = None
+    nominee_aadhaar_back_url: str | None = None
+    nominee_pan_last4: str | None = None
     registered_by: RegisteredByOut | None
     workflow_audit: MemberRegistrationWorkflowAuditOut = Field(
         default_factory=MemberRegistrationWorkflowAuditOut
@@ -359,11 +407,18 @@ class ApprovedMemberOut(BaseModel):
     aadhaar_last4: str | None = None
     aadhaar_front_url: str | None = None
     aadhaar_back_url: str | None = None
+    member_photo_url: str | None = None
+    member_signature_url: str | None = None
     payment_transaction_id: str | None = None
     payment_screenshot_url: str | None = None
     nominee_name: str | None = None
     nominee_relationship: str | None = None
     nominee_phone: str | None = None
+    nominee_date_of_birth: date | None = None
+    nominee_aadhaar_last4: str | None = None
+    nominee_aadhaar_front_url: str | None = None
+    nominee_aadhaar_back_url: str | None = None
+    nominee_pan_last4: str | None = None
     referral_code: str | None = None
     referral_person_name: str | None = None
     approved_by_name: str | None = None

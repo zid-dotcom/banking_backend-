@@ -6,12 +6,18 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.dependencies import require_roles
 from app.models.user import User
+from app.schemas.branch_manager_member_directory import (
+    ApprovedMemberListOut,
+    ApprovedMemberProfileOut,
+    ApprovedMemberSavingsOut,
+)
+from app.schemas.investment_enrollment import InvestmentEnrollmentOut
+from app.schemas.member_auth import MemberSharesOut
 from app.schemas.super_admin_directory import (
     PaginatedResponse,
     SuperAdminApprovedMemberDetailOut,
     SuperAdminApprovedMemberReferralOut,
     SuperAdminApprovedMemberReferralUpdate,
-    SuperAdminApprovedMemberSummaryOut,
     SuperAdminApprovedSavingsOut,
     SuperAdminApprovedShareOut,
 )
@@ -22,12 +28,12 @@ router = APIRouter()
 
 @router.get(
     "/super-admin/member-registration/applications/approved",
-    response_model=PaginatedResponse[SuperAdminApprovedMemberSummaryOut],
+    response_model=ApprovedMemberListOut,
     tags=["Super Admin Member Directory APIs"],
-    summary="Search and list approved members",
+    summary="Search and list approved members with an optional branch filter",
     description=(
-        "Search is applied before pagination. Use the member detail endpoint to "
-        "load Aadhaar and KYC documents for one selected member."
+        "Search and branch filters are applied before pagination. Each item includes "
+        "member_id for the separate profile, Savings, shares, and investment APIs."
     ),
 )
 def list_super_admin_approved_members(
@@ -63,6 +69,86 @@ async def get_super_admin_approved_member(
         db,
         super_admin,
         member_code,
+    )
+
+
+@router.get(
+    "/super-admin/members/approved/{member_id}/profile",
+    response_model=ApprovedMemberProfileOut,
+    response_model_exclude_none=True,
+    tags=["Super Admin Member Directory APIs"],
+    summary="Get profile and KYC details for one approved member",
+)
+async def get_super_admin_approved_member_profile(
+    member_id: Annotated[int, Path(gt=0)],
+    branch_code: Annotated[str | None, Query(max_length=30)] = None,
+    db: Session = Depends(get_db),
+    super_admin: User = Depends(require_roles("SUPER_ADMIN")),
+):
+    return await super_admin_directory_service.get_approved_member_profile(
+        db,
+        member_id,
+        branch_code,
+    )
+
+
+@router.get(
+    "/super-admin/members/approved/{member_id}/savings-accounts",
+    response_model=ApprovedMemberSavingsOut,
+    response_model_exclude_none=True,
+    tags=["Super Admin Member Directory APIs"],
+    summary="Get Savings accounts and balances for one approved member",
+)
+async def get_super_admin_approved_member_savings(
+    member_id: Annotated[int, Path(gt=0)],
+    branch_code: Annotated[str | None, Query(max_length=30)] = None,
+    db: Session = Depends(get_db),
+    super_admin: User = Depends(require_roles("SUPER_ADMIN")),
+):
+    return await super_admin_directory_service.get_approved_member_savings(
+        db,
+        member_id,
+        branch_code,
+    )
+
+
+@router.get(
+    "/super-admin/members/approved/{member_id}/shares",
+    response_model=MemberSharesOut,
+    response_model_exclude_none=True,
+    tags=["Super Admin Member Directory APIs"],
+    summary="Get approved shares and purchase details for one member",
+)
+async def get_super_admin_approved_member_shares(
+    member_id: Annotated[int, Path(gt=0)],
+    branch_code: Annotated[str | None, Query(max_length=30)] = None,
+    db: Session = Depends(get_db),
+    super_admin: User = Depends(require_roles("SUPER_ADMIN")),
+):
+    return await super_admin_directory_service.get_approved_member_shares(
+        db,
+        member_id,
+        branch_code,
+    )
+
+
+@router.get(
+    "/super-admin/members/approved/{member_id}/investments",
+    response_model=list[InvestmentEnrollmentOut],
+    response_model_exclude_none=True,
+    tags=["Super Admin Member Directory APIs"],
+    summary="Get investment enrollments and payments for one approved member",
+)
+async def get_super_admin_approved_member_investments(
+    member_id: Annotated[int, Path(gt=0)],
+    branch_code: Annotated[str | None, Query(max_length=30)] = None,
+    db: Session = Depends(get_db),
+    super_admin: User = Depends(require_roles("SUPER_ADMIN")),
+):
+    return await super_admin_directory_service.get_approved_member_investments(
+        db,
+        member_id,
+        branch_code,
     )
 
 

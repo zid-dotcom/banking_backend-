@@ -278,9 +278,11 @@ _member_registration_tags = {
 
 def openapi_without_member_registration_summaries():
     schema = _default_openapi()
-    for path_item in schema.get("paths", {}).values():
-        for operation in path_item.values():
+    for path, path_item in schema.get("paths", {}).items():
+        for method, operation in path_item.items():
             if not isinstance(operation, dict):
+                continue
+            if path == "/member-registration/applications" and method == "post":
                 continue
             if _member_registration_tags.intersection(operation.get("tags", [])):
                 operation.pop("summary", None)

@@ -4,7 +4,7 @@ from typing import Generic, TypeVar
 
 from pydantic import BaseModel, Field
 
-from app.schemas.member_registration import ApprovedMemberOut, RegisteredByOut
+from app.schemas.member_registration import ApprovedMemberOut
 
 T = TypeVar("T")
 
@@ -14,26 +14,6 @@ class PaginatedResponse(BaseModel, Generic[T]):
     total: int
     limit: int
     offset: int
-
-
-class SuperAdminApprovedMemberSummaryOut(BaseModel):
-    application_code: str
-    member_code: str | None
-    full_name: str
-    phone: str
-    branch_code: str
-    branch_name: str
-    registered_by: RegisteredByOut | None = None
-    referral_code: str | None = Field(
-        default=None,
-        description="Current staff referral code attributed to this member.",
-    )
-    referral_person_name: str | None = None
-    payment_method: str
-    payment_status: str
-    application_status: str
-    approved_at: datetime | None
-    created_at: datetime
 
 
 class SuperAdminApprovedMemberReferralUpdate(BaseModel):

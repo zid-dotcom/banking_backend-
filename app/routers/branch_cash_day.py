@@ -438,12 +438,12 @@ def list_cashier_branch_holidays(
     tags=["Cashier Daily Cash APIs"],
     summary="Look up a Savings account and member before recording a transaction",
 )
-def lookup_cashier_savings_account(
+async def lookup_cashier_savings_account(
     account_number: Annotated[str, Path(min_length=1, max_length=16)],
     db: Session = Depends(get_db),
     cashier: User = Depends(require_roles("CASHIER")),
 ):
-    return branch_cash_transaction_service.lookup_cashier_savings_account(
+    return await branch_cash_transaction_service.lookup_cashier_savings_account(
         db,
         cashier,
         account_number,

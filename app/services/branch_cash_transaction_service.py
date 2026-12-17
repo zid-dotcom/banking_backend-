@@ -31,9 +31,10 @@ from app.services.branch_cash_day_common import (
     _transactions,
 )
 from app.services.investment_enrollment_service import record_daily_cash_payment
+from app.services.object_storage_service import create_private_download_url
 
 
-def lookup_cashier_savings_account(
+async def lookup_cashier_savings_account(
     db: Session,
     cashier: User,
     account_number: str,
@@ -70,6 +71,16 @@ def lookup_cashier_savings_account(
         member_code=member.member_code,
         member_name=member.full_name,
         member_phone=member.phone,
+        member_photo_url=(
+            await create_private_download_url(member.member_photo_key)
+            if member.member_photo_key
+            else None
+        ),
+        member_signature_url=(
+            await create_private_download_url(member.member_signature_key)
+            if member.member_signature_key
+            else None
+        ),
         scheme_code=scheme.code,
         scheme_name=scheme.name,
         current_balance=account.balance,

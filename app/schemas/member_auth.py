@@ -201,12 +201,22 @@ class MemberProfileOut(MemberCurrentStatusOut):
     referral_code: str | None = None
     aadhaar_number: str
     aadhaar_last4: str
+    pan_number: str | None = None
     pan_last4: str | None = None
     aadhaar_front_url: str
     aadhaar_back_url: str
+    member_photo_url: str | None = None
+    member_signature_url: str | None = None
     nominee_name: str | None = None
     nominee_relationship: str | None = None
     nominee_phone: str | None = None
+    nominee_date_of_birth: date | None = None
+    nominee_aadhaar_number: str | None = None
+    nominee_aadhaar_last4: str | None = None
+    nominee_pan_number: str | None = None
+    nominee_aadhaar_front_url: str | None = None
+    nominee_aadhaar_back_url: str | None = None
+    nominee_pan_last4: str | None = None
     payment_method: str
     payment_transaction_id: str | None = None
     payment_screenshot_url: str | None = None

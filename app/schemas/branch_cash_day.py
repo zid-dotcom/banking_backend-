@@ -102,6 +102,8 @@ class CashierSavingsAccountLookupOut(BaseModel):
     member_code: str
     member_name: str
     member_phone: str
+    member_photo_url: str | None = None
+    member_signature_url: str | None = None
     scheme_code: str
     scheme_name: str
     current_balance: Decimal

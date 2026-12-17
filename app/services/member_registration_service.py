@@ -105,26 +105,55 @@ def _workflow_actor_out(
 
 def _pending_member_numbers(
     application: MemberApplication,
-) -> tuple[str, str | None]:
+) -> tuple[str, str | None, str | None]:
     cipher, _ = aadhaar_cipher()
     aadhaar_number = cipher.decrypt(application.aadhaar_encrypted.encode()).decode()
+    pan_number = None
     pan_last4 = None
     if application.pan_encrypted:
         pan_number = cipher.decrypt(application.pan_encrypted.encode()).decode()
         pan_last4 = pan_number[-4:]
-    return aadhaar_number, pan_last4
+    return aadhaar_number, pan_number, pan_last4
+
+
+def _pending_nominee_numbers(
+    application: MemberApplication,
+) -> tuple[str | None, str | None, str | None]:
+    cipher, _ = aadhaar_cipher()
+    nominee_aadhaar_number = (
+        cipher.decrypt(application.nominee_aadhaar_encrypted.encode()).decode()
+        if application.nominee_aadhaar_encrypted
+        else None
+    )
+    nominee_pan_number = (
+        cipher.decrypt(application.nominee_pan_encrypted.encode()).decode()
+        if application.nominee_pan_encrypted
+        else None
+    )
+    nominee_pan_last4 = (
+        application.nominee_pan_last4
+        if nominee_pan_number
+        else None
+    )
+    return nominee_aadhaar_number, nominee_pan_number, nominee_pan_last4
 
 
 async def _pending_member_details(
     application: MemberApplication,
 ) -> dict[str, date | str | None]:
-    aadhaar_number, pan_last4 = _pending_member_numbers(application)
+    aadhaar_number, pan_number, pan_last4 = _pending_member_numbers(application)
+    (
+        nominee_aadhaar_number,
+        nominee_pan_number,
+        nominee_pan_last4,
+    ) = _pending_nominee_numbers(application)
     return {
         "date_of_birth": application.date_of_birth,
         "email": application.email,
         "address": application.address,
         "aadhaar_number": aadhaar_number,
         "aadhaar_last4": application.aadhaar_last4,
+        "pan_number": pan_number,
         "pan_last4": pan_last4,
         "aadhaar_front_url": await create_private_download_url(
             application.aadhaar_front_key
@@ -132,6 +161,31 @@ async def _pending_member_details(
         "aadhaar_back_url": await create_private_download_url(
             application.aadhaar_back_key
         ),
+        "member_photo_url": (
+            await create_private_download_url(application.member_photo_key)
+            if application.member_photo_key
+            else None
+        ),
+        "member_signature_url": (
+            await create_private_download_url(application.member_signature_key)
+            if application.member_signature_key
+            else None
+        ),
+        "nominee_date_of_birth": application.nominee_date_of_birth,
+        "nominee_aadhaar_number": nominee_aadhaar_number,
+        "nominee_aadhaar_last4": application.nominee_aadhaar_last4,
+        "nominee_pan_number": nominee_pan_number,
+        "nominee_aadhaar_front_url": (
+            await create_private_download_url(application.nominee_aadhaar_front_key)
+            if application.nominee_aadhaar_front_key
+            else None
+        ),
+        "nominee_aadhaar_back_url": (
+            await create_private_download_url(application.nominee_aadhaar_back_key)
+            if application.nominee_aadhaar_back_key
+            else None
+        ),
+        "nominee_pan_last4": nominee_pan_last4,
         "payment_screenshot_url": (
             await create_private_download_url(application.payment_proof_key)
             if application.payment_proof_key
@@ -213,6 +267,10 @@ async def submit_member_application(
     data: MemberApplicationSubmission,
     aadhaar_front: UploadFile,
     aadhaar_back: UploadFile,
+    member_photo: UploadFile,
+    member_signature: UploadFile,
+    nominee_aadhaar_front: UploadFile,
+    nominee_aadhaar_back: UploadFile,
     payment_screenshot: UploadFile | None,
     submitted_by: User,
 ) -> MemberApplicationSubmissionOut:
@@ -291,6 +349,22 @@ async def submit_member_application(
     documents = [
         ("aadhaar_front", aadhaar_front, "member-registration/documents/aadhaar"),
         ("aadhaar_back", aadhaar_back, "member-registration/documents/aadhaar"),
+        ("member_photo", member_photo, "member-registration/documents/member-photos"),
+        (
+            "member_signature",
+            member_signature,
+            "member-registration/documents/member-signatures",
+        ),
+        (
+            "nominee_aadhaar_front",
+            nominee_aadhaar_front,
+            "member-registration/documents/nominee-aadhaar",
+        ),
+        (
+            "nominee_aadhaar_back",
+            nominee_aadhaar_back,
+            "member-registration/documents/nominee-aadhaar",
+        ),
     ]
     if payment_screenshot is not None:
         documents.append(
@@ -328,12 +402,15 @@ async def submit_member_application(
         if data.pan_number is not None
         else None
     )
+    nominee_pan_encrypted = (
+        cipher.encrypt(data.nominee_pan_number.encode()).decode()
+        if data.nominee_pan_number is not None
+        else None
+    )
     application = MemberApplication(
         application_code=f"MA-{uuid4().hex.upper()}",
         full_name=data.full_name,
-        date_of_birth=date.fromisoformat(data.date_of_birth)
-        if data.date_of_birth
-        else None,
+        date_of_birth=date.fromisoformat(data.date_of_birth),
         phone=data.phone,
         email=data.email,
         address=data.address,
@@ -342,10 +419,23 @@ async def submit_member_application(
         aadhaar_lookup_hash=aadhaar_hash,
         aadhaar_front_key=document_keys["aadhaar_front"],
         aadhaar_back_key=document_keys["aadhaar_back"],
+        member_photo_key=document_keys["member_photo"],
+        member_signature_key=document_keys["member_signature"],
         pan_encrypted=pan_encrypted,
+        nominee_date_of_birth=date.fromisoformat(data.nominee_date_of_birth),
         nominee_name=data.nominee_name,
         nominee_relationship=data.nominee_relationship,
         nominee_phone=data.nominee_phone,
+        nominee_aadhaar_encrypted=cipher.encrypt(
+            data.nominee_aadhaar_number.encode()
+        ).decode(),
+        nominee_aadhaar_last4=data.nominee_aadhaar_number[-4:],
+        nominee_aadhaar_front_key=document_keys["nominee_aadhaar_front"],
+        nominee_aadhaar_back_key=document_keys["nominee_aadhaar_back"],
+        nominee_pan_encrypted=nominee_pan_encrypted,
+        nominee_pan_last4=(
+            data.nominee_pan_number[-4:] if data.nominee_pan_number else None
+        ),
         payment_method=data.payment_method,
         payment_transaction_id=data.payment_transaction_id,
         payment_proof_key=document_keys.get("payment_screenshot"),
@@ -1136,6 +1226,32 @@ async def list_approved_member_applications(
                     "aadhaar_back_url": await create_private_download_url(
                         application.aadhaar_back_key
                     ),
+                    "member_photo_url": (
+                        await create_private_download_url(application.member_photo_key)
+                        if application.member_photo_key
+                        else None
+                    ),
+                    "member_signature_url": (
+                        await create_private_download_url(
+                            application.member_signature_key
+                        )
+                        if application.member_signature_key
+                        else None
+                    ),
+                    "nominee_aadhaar_front_url": (
+                        await create_private_download_url(
+                            application.nominee_aadhaar_front_key
+                        )
+                        if application.nominee_aadhaar_front_key
+                        else None
+                    ),
+                    "nominee_aadhaar_back_url": (
+                        await create_private_download_url(
+                            application.nominee_aadhaar_back_key
+                        )
+                        if application.nominee_aadhaar_back_key
+                        else None
+                    ),
                     "payment_screenshot_url": (
                         await create_private_download_url(application.payment_proof_key)
                         if application.payment_proof_key
@@ -1155,6 +1271,13 @@ async def list_approved_member_applications(
                     "nominee_name": application.nominee_name,
                     "nominee_relationship": application.nominee_relationship,
                     "nominee_phone": application.nominee_phone,
+                    "nominee_date_of_birth": application.nominee_date_of_birth,
+                    "nominee_aadhaar_last4": application.nominee_aadhaar_last4,
+                    "nominee_pan_last4": (
+                        application.nominee_pan_last4
+                        if application.nominee_pan_encrypted
+                        else None
+                    ),
                 }
             )
         result.append(member)
