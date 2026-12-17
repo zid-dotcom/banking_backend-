@@ -2,6 +2,11 @@ from datetime import datetime, timezone
 from decimal import Decimal
 
 from app.models.account_application import SavingsAccountApplication
+from app.models.investment_enrollment import (
+    InvestmentEnrollment,
+    InvestmentEnrollmentReview,
+)
+from app.models.investment_scheme import InvestmentScheme
 from app.models.member_application import MemberApplication
 from app.models.savings_account import SavingsAccount, SavingsCashApplicationReview
 from app.models.savings_scheme import SavingsScheme
@@ -64,6 +69,10 @@ def build_online_transaction_entries(
     shares_rows: list[tuple[Share, MemberApplication]],
     share_reviews: dict[int, list[ShareWorkflowReview]],
     actor_names: dict[int, str],
+    investment_rows: list[
+        tuple[InvestmentEnrollment, MemberApplication, InvestmentScheme]
+    ],
+    investment_reviews: dict[int, list[InvestmentEnrollmentReview]],
 ) -> list[tuple[BranchAccountantOnlineTransactionOut, str | None]]:
     entries: list[tuple[BranchAccountantOnlineTransactionOut, str | None]] = []
     for application in registrations:
@@ -221,7 +230,7 @@ def build_online_transaction_entries(
                     amount=application.deposit_amount,
                     payment_transaction_id=application.payment_transaction_id,
                     payment_status=(
-                        account.application_status
+                        "credited"
                         if account is not None
                         else latest_credit.decision
                         if latest_credit is not None
@@ -336,6 +345,90 @@ def build_online_transaction_entries(
                     ],
                 ),
                 share.payment_proof,
+            )
+        )
+
+    for enrollment, member, scheme in investment_rows:
+        reviews = investment_reviews.get(enrollment.id, [])
+        branch_review = next(
+            (
+                review
+                for review in reversed(reviews)
+                if review.stage == "online_accountant"
+            ),
+            None,
+        )
+        district_review = next(
+            (
+                review
+                for review in reversed(reviews)
+                if review.stage == "district_accountant"
+            ),
+            None,
+        )
+        latest_credit = next(
+            (
+                review
+                for review in reversed(reviews)
+                if review.stage in {"online_accountant", "district_accountant"}
+            ),
+            None,
+        )
+        manager_review = next(
+            (review for review in reversed(reviews) if review.stage == "manager"),
+            None,
+        )
+        entries.append(
+            (
+                BranchAccountantOnlineTransactionOut(
+                    transaction_type="investment_enrollment",
+                    application_code=enrollment.application_code,
+                    member_code=member.member_code,
+                    member_name=member.full_name,
+                    member_phone=member.phone,
+                    amount=enrollment.installment_amount,
+                    payment_transaction_id=enrollment.payment_transaction_id,
+                    payment_status=(
+                        latest_credit.decision
+                        if latest_credit is not None
+                        else "pending_verification"
+                    ),
+                    application_status=enrollment.application_status,
+                    credit_status=_credit_status(
+                        latest_credit.decision if latest_credit else None
+                    ),
+                    branch_accountant_decision=(
+                        branch_review.decision if branch_review else None
+                    ),
+                    branch_accountant_decided_at=(
+                        _utc_datetime(branch_review.reviewed_at)
+                        if branch_review
+                        else None
+                    ),
+                    district_accountant_decision=(
+                        district_review.decision if district_review else None
+                    ),
+                    district_accountant_decided_at=(
+                        _utc_datetime(district_review.reviewed_at)
+                        if district_review
+                        else None
+                    ),
+                    manager_decision=_manager_decision(
+                        enrollment.application_status
+                    ),
+                    manager_decided_at=(
+                        _utc_datetime(manager_review.reviewed_at)
+                        if manager_review
+                        else None
+                    ),
+                    submitted_at=_utc_datetime(enrollment.created_at),
+                    scheme_code=scheme.code,
+                    scheme_name=scheme.name,
+                    workflow_audit=[
+                        _review_out(review, actor_names) for review in reviews
+                    ],
+                ),
+                enrollment.payment_proof_key,
             )
         )
 

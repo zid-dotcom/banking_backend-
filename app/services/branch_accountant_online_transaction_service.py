@@ -7,6 +7,11 @@ from sqlalchemy.orm import Session
 
 from app.core.access import is_office_active
 from app.models.account_application import SavingsAccountApplication
+from app.models.investment_enrollment import (
+    InvestmentEnrollment,
+    InvestmentEnrollmentReview,
+)
+from app.models.investment_scheme import InvestmentScheme
 from app.models.member_application import MemberApplication
 from app.models.office import Office
 from app.models.role import Role
@@ -32,6 +37,7 @@ _TRANSACTION_TYPES: tuple[OnlineTransactionType, ...] = (
     "member_registration",
     "savings_opening",
     "share_purchase",
+    "investment_enrollment",
 )
 
 
@@ -116,6 +122,23 @@ def _share_reviews(
         .all()
     ):
         grouped.setdefault(review.share_id, []).append(review)
+    return grouped
+
+
+def _investment_reviews(
+    db: Session,
+    enrollment_ids: list[int],
+) -> dict[int, list[InvestmentEnrollmentReview]]:
+    if not enrollment_ids:
+        return {}
+    grouped: dict[int, list[InvestmentEnrollmentReview]] = {}
+    for review in (
+        db.query(InvestmentEnrollmentReview)
+        .filter(InvestmentEnrollmentReview.enrollment_id.in_(enrollment_ids))
+        .order_by(InvestmentEnrollmentReview.id)
+        .all()
+    ):
+        grouped.setdefault(review.enrollment_id, []).append(review)
     return grouped
 
 
@@ -246,6 +269,36 @@ async def get_online_transaction_report(
     share_ids = [share.id for share, _ in shares_rows]
     share_reviews = _share_reviews(db, share_ids)
 
+    investment_query = db.query(
+        InvestmentEnrollment,
+        MemberApplication,
+        InvestmentScheme,
+    ).join(
+        MemberApplication,
+        MemberApplication.id == InvestmentEnrollment.member_application_id,
+    ).join(
+        InvestmentScheme,
+        InvestmentScheme.id == InvestmentEnrollment.scheme_id,
+    ).filter(
+        InvestmentEnrollment.branch_office_id == branch.id,
+        InvestmentEnrollment.payment_method == "online",
+    )
+    investment_rows = (
+        _within_range(
+            investment_query,
+            InvestmentEnrollment.created_at,
+            start,
+            end,
+        )
+        .order_by(
+            InvestmentEnrollment.created_at.desc(),
+            InvestmentEnrollment.id.desc(),
+        )
+        .all()
+    )
+    investment_ids = [enrollment.id for enrollment, _, _ in investment_rows]
+    investment_reviews = _investment_reviews(db, investment_ids)
+
     actors = {
         review.reviewed_by_user_id
         for reviews in savings_reviews.values()
@@ -254,6 +307,11 @@ async def get_online_transaction_report(
     actors.update(
         review.reviewed_by_user_id
         for reviews in share_reviews.values()
+        for review in reviews
+    )
+    actors.update(
+        review.reviewed_by_user_id
+        for reviews in investment_reviews.values()
         for review in reviews
     )
     actors.update(
@@ -277,6 +335,8 @@ async def get_online_transaction_report(
         shares_rows,
         share_reviews,
         actor_names,
+        investment_rows,
+        investment_reviews,
     )
 
     entries.sort(

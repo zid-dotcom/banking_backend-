@@ -106,12 +106,12 @@ async def get_district_accountant_approved_member_shares(
     tags=["District Accountant Approved Member Directory APIs"],
     summary="Get investment enrollments and payments for a district member",
 )
-def get_district_accountant_approved_member_investments(
+async def get_district_accountant_approved_member_investments(
     member_id: Annotated[int, Path(gt=0)],
     db: Session = Depends(get_db),
     accountant: User = Depends(require_roles("DISTRICT_ACCOUNTANT")),
 ):
-    return district_accountant_member_directory_service.get_approved_member_investments(
+    return await district_accountant_member_directory_service.get_approved_member_investments(
         db,
         accountant,
         member_id,

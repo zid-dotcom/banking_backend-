@@ -436,7 +436,13 @@ def _workflow_history_records(
             (
                 review
                 for review in reversed(enrollment_reviews)
-                if review.stage in {"cashier", "accountant"}
+                if review.stage
+                in {
+                    "cashier",
+                    "accountant",
+                    "online_accountant",
+                    "district_accountant",
+                }
             ),
             None,
         )
@@ -704,7 +710,12 @@ def list_branch_cash_workflow_history(
     )
     investment_stages = {
         "CASHIER": ("cashier",),
-        "BRANCH_ACCOUNTANT": ("accountant",),
+        "BRANCH_ACCOUNTANT": (
+            "accountant",
+            "online_accountant",
+            "district_forward",
+            "branch_manager_forward",
+        ),
         "BRANCH_MANAGER": ("manager",),
     }.get(role_code)
     if investment_stages is None:
@@ -936,6 +947,58 @@ def list_district_cash_workflow_history(
         if share_activity_at_by_id
         else []
     )
+    investment_activity_query = (
+        db.query(
+            InvestmentEnrollmentReview.enrollment_id,
+            func.max(InvestmentEnrollmentReview.reviewed_at).label("activity_at"),
+        )
+        .join(
+            InvestmentEnrollment,
+            InvestmentEnrollment.id == InvestmentEnrollmentReview.enrollment_id,
+        )
+        .join(Office, Office.id == InvestmentEnrollment.branch_office_id)
+        .filter(
+            Office.district_id == district.id,
+            Office.office_type == "branch",
+            InvestmentEnrollmentReview.reviewed_by_user_id == district_accountant.id,
+            InvestmentEnrollmentReview.stage == "district_accountant",
+        )
+        if application_type in (None, "investment")
+        else None
+    )
+    if investment_activity_query is not None and start_at is not None:
+        investment_activity_query = investment_activity_query.filter(
+            InvestmentEnrollmentReview.reviewed_at >= start_at
+        )
+    if investment_activity_query is not None and end_at is not None:
+        investment_activity_query = investment_activity_query.filter(
+            InvestmentEnrollmentReview.reviewed_at < end_at
+        )
+    if investment_activity_query is not None and normalized_branch_code is not None:
+        investment_activity_query = investment_activity_query.filter(
+            Office.code == normalized_branch_code
+        )
+    investment_activity_at_by_id = (
+        {
+            enrollment_id: activity_at
+            for enrollment_id, activity_at in (
+                investment_activity_query
+                .group_by(InvestmentEnrollmentReview.enrollment_id)
+                .order_by(func.max(InvestmentEnrollmentReview.reviewed_at).desc())
+                .limit(count)
+                .all()
+            )
+        }
+        if investment_activity_query is not None
+        else {}
+    )
+    investment_enrollments = (
+        db.query(InvestmentEnrollment)
+        .filter(InvestmentEnrollment.id.in_(investment_activity_at_by_id))
+        .all()
+        if investment_activity_at_by_id
+        else []
+    )
     activity_at_by_key = {
         ("member_registration", application.id): _member_activity_at(
             application,
@@ -957,10 +1020,10 @@ def list_district_cash_workflow_history(
         member_applications,
         savings_applications,
         share_applications,
-        [],
+        investment_enrollments,
         activity_at_by_key,
         share_activity_at_by_id,
-        {},
+        investment_activity_at_by_id,
         limit,
         offset,
     )

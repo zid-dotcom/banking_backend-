@@ -16,6 +16,10 @@ InvestmentEnrollmentWorkflowStage = Literal[
     "cashier_pending",
     "accountant_pending",
     "manager_pending",
+    "online_accountant_pending",
+    "online_accountant_forward_manager",
+    "district_accountant_pending",
+    "online_accountant_after_district",
     "approved",
     "rejected",
 ]
@@ -25,6 +29,8 @@ class InvestmentEnrollmentCreate(BaseModel):
     member_code: str = Field(min_length=1, max_length=40)
     scheme_code: str = Field(min_length=1, max_length=20)
     payment_frequency: InvestmentPaymentFrequency
+    payment_method: Literal["cash", "online"] = "cash"
+    payment_transaction_id: str | None = Field(default=None, min_length=3, max_length=120)
 
 
 class InvestmentEnrollmentPaymentOut(BaseModel):
@@ -54,7 +60,9 @@ class InvestmentEnrollmentOut(BaseModel):
     installments_paid: int
     total_amount_paid: Decimal
     payments: list[InvestmentEnrollmentPaymentOut] = Field(default_factory=list)
-    payment_method: Literal["cash"]
+    payment_method: Literal["cash", "online"]
+    payment_transaction_id: str | None = None
+    payment_proof_url: str | None = None
     branch_code: str
     branch_name: str
     application_status: InvestmentEnrollmentStatus
@@ -94,4 +102,15 @@ class InvestmentEnrollmentManagerDecision(BaseModel):
     def require_note_when_rejected(self) -> "InvestmentEnrollmentManagerDecision":
         if self.status == "rejected" and not (self.note and self.note.strip()):
             raise ValueError("A note is required when rejecting an enrollment")
+        return self
+
+
+class InvestmentEnrollmentOnlinePaymentDecision(BaseModel):
+    status: Literal["credited", "not_credited"]
+    note: str | None = Field(default=None, max_length=1000)
+
+    @model_validator(mode="after")
+    def require_note_when_not_credited(self) -> "InvestmentEnrollmentOnlinePaymentDecision":
+        if self.status == "not_credited" and not (self.note and self.note.strip()):
+            raise ValueError("A note is required when payment is not credited")
         return self

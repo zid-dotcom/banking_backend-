@@ -173,8 +173,8 @@ async def get_member_shares(
     tags=["Member Authentication APIs"],
     summary="List the logged-in member's investment enrollments and payments",
 )
-def get_member_investments(
+async def get_member_investments(
     db: Session = Depends(get_db),
     application: MemberApplication = Depends(get_current_member),
 ):
-    return member_auth_service.member_investments_out(db, application)
+    return await member_auth_service.member_investments_out(db, application)

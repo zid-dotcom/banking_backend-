@@ -9,6 +9,7 @@ OnlineTransactionType = Literal[
     "member_registration",
     "savings_opening",
     "share_purchase",
+    "investment_enrollment",
 ]
 OnlineCreditStatus = Literal["pending", "credited", "not_credited"]
 OnlineManagerDecision = Literal["pending", "approved", "rejected"]

@@ -224,18 +224,18 @@ async def approved_member_shares_out(
     return await member_auth_service.member_shares_out(db, member)
 
 
-def get_approved_member_investments(
+async def get_approved_member_investments(
     db: Session,
     manager: User,
     member_id: int,
 ) -> list[InvestmentEnrollmentOut]:
     member = _approved_member_for_manager(db, manager, member_id)
-    return approved_member_investments_out(db, member)
+    return await approved_member_investments_out(db, member)
 
 
-def approved_member_investments_out(
+async def approved_member_investments_out(
     db: Session,
     member: MemberApplication,
 ) -> list[InvestmentEnrollmentOut]:
-    return member_auth_service.member_investments_out(db, member)
+    return await member_auth_service.member_investments_out(db, member)
 

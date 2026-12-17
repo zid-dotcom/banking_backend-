@@ -41,6 +41,9 @@ def _to_out(
     return MemberRegistrationSettingsOut(
         membership_fee=settings.membership_fee,
         qr_image_url=settings.qr_image_url,
+        account_number=settings.account_number,
+        ifsc_code=settings.ifsc_code,
+        bank_name=settings.bank_name,
         share_amount=share_setting.share_amount,
         initial_share_count=INITIAL_REGISTRATION_SHARE_COUNT,
         initial_share_total=initial_share_total,
@@ -63,10 +66,24 @@ async def update_member_registration_settings(
     membership_fee: Decimal,
     qr_image: UploadFile | None,
     updated_by: User,
+    *,
+    account_number: str | None = None,
+    ifsc_code: str | None = None,
+    bank_name: str | None = None,
 ) -> MemberRegistrationSettingsOut:
     settings = db.get(MemberRegistrationSettings, 1)
     get_active_share_setting(db)
     uploaded_url = await _upload_qr_image(qr_image) if qr_image is not None else None
+    bank_details = (account_number, ifsc_code, bank_name)
+    if any(value is not None for value in bank_details):
+        if any(value is None or not value.strip() for value in bank_details):
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "Provide account_number, ifsc_code, and bank_name together",
+            )
+        account_number = account_number.strip()
+        ifsc_code = ifsc_code.strip().upper()
+        bank_name = bank_name.strip()
     if settings is None and uploaded_url is None:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
@@ -78,6 +95,9 @@ async def update_member_registration_settings(
             id=1,
             membership_fee=membership_fee,
             qr_image_url=uploaded_url,
+            account_number=account_number,
+            ifsc_code=ifsc_code,
+            bank_name=bank_name,
             updated_by=updated_by.id,
         )
         db.add(settings)
@@ -85,6 +105,10 @@ async def update_member_registration_settings(
         settings.membership_fee = membership_fee
         if uploaded_url is not None:
             settings.qr_image_url = uploaded_url
+        if account_number is not None:
+            settings.account_number = account_number
+            settings.ifsc_code = ifsc_code
+            settings.bank_name = bank_name
         settings.updated_by = updated_by.id
 
     db.commit()

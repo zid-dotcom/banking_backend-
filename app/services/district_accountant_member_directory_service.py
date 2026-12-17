@@ -126,10 +126,10 @@ async def get_approved_member_shares(
     return await directory_service.approved_member_shares_out(db, member)
 
 
-def get_approved_member_investments(
+async def get_approved_member_investments(
     db: Session,
     accountant: User,
     member_id: int,
 ) -> list[InvestmentEnrollmentOut]:
     member = _approved_member_in_district(db, accountant, member_id)
-    return directory_service.approved_member_investments_out(db, member)
+    return await directory_service.approved_member_investments_out(db, member)

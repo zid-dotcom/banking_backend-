@@ -621,8 +621,8 @@ async def member_shares_out(
     )
 
 
-def member_investments_out(
+async def member_investments_out(
     db: Session,
     application: MemberApplication,
 ) -> list[InvestmentEnrollmentOut]:
-    return investment_enrollment_service.list_member_enrollments(db, application)
+    return await investment_enrollment_service.list_member_enrollments(db, application)

@@ -32,7 +32,7 @@ class InvestmentEnrollment(Base):
             name="ck_investment_enrollments_installment_amount",
         ),
         CheckConstraint(
-            "payment_method = 'cash'",
+            "payment_method IN ('cash', 'online')",
             name="ck_investment_enrollments_payment_method",
         ),
         CheckConstraint(
@@ -43,6 +43,10 @@ class InvestmentEnrollment(Base):
             "ix_investment_enrollments_branch_status",
             "branch_office_id",
             "application_status",
+        ),
+        UniqueConstraint(
+            "payment_transaction_id",
+            name="uq_investment_enrollments_payment_transaction_id",
         ),
     )
 
@@ -57,6 +61,8 @@ class InvestmentEnrollment(Base):
     payment_frequency = Column(String(10), nullable=False)
     installment_amount = Column(Numeric(14, 2), nullable=False)
     payment_method = Column(String(20), nullable=False, default="cash")
+    payment_transaction_id = Column(String(120), nullable=True)
+    payment_proof_key = Column(String(500), nullable=True)
     branch_office_id = Column(Integer, ForeignKey("offices.id"), nullable=False)
     submitted_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     application_status = Column(String(20), nullable=False, default="pending")
@@ -68,12 +74,15 @@ class InvestmentEnrollmentReview(Base):
     __tablename__ = "investment_enrollment_reviews"
     __table_args__ = (
         CheckConstraint(
-            "stage IN ('cashier', 'accountant', 'manager')",
+            "stage IN ('submission', 'cashier', 'accountant', 'manager', "
+            "'online_accountant', 'district_forward', 'district_accountant', "
+            "'branch_manager_forward')",
             name="ck_investment_enrollment_reviews_stage",
         ),
         CheckConstraint(
             "decision IN ('received', 'not_received', 'approved', "
-            "'not_approved', 'rejected')",
+            "'not_approved', 'rejected', 'submitted', 'credited', "
+            "'not_credited', 'forwarded_to_district', 'forwarded_to_manager')",
             name="ck_investment_enrollment_reviews_decision",
         ),
         Index(
@@ -89,8 +98,8 @@ class InvestmentEnrollmentReview(Base):
         ForeignKey("investment_enrollments.id"),
         nullable=False,
     )
-    stage = Column(String(20), nullable=False)
-    decision = Column(String(20), nullable=False)
+    stage = Column(String(30), nullable=False)
+    decision = Column(String(30), nullable=False)
     reviewed_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     reviewed_at = Column(DateTime, nullable=False, default=datetime.utcnow)
     note = Column(Text, nullable=True)

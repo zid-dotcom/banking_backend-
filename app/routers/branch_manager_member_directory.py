@@ -104,12 +104,12 @@ async def get_branch_manager_approved_member_shares(
     tags=["Branch Manager Approved Member Directory APIs"],
     summary="Get investment enrollments and payments for an approved member",
 )
-def get_branch_manager_approved_member_investments(
+async def get_branch_manager_approved_member_investments(
     member_id: Annotated[int, Path(gt=0)],
     db: Session = Depends(get_db),
     manager: User = Depends(require_roles("BRANCH_MANAGER")),
 ):
-    return branch_manager_member_directory_service.get_approved_member_investments(
+    return await branch_manager_member_directory_service.get_approved_member_investments(
         db,
         manager,
         member_id,

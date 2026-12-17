@@ -365,10 +365,10 @@ def list_accountant_workflow_history(
     "/district-accountant/workflow-history",
     response_model=list[CashWorkflowHistoryOut],
     description=(
-        "Returns member registrations, Savings applications, and share purchases on "
-        "which this District Accountant acted, including full workflow audit. Filter "
-        "by application_type and action date in Asia/Kolkata; optionally filter to "
-        "one branch using branch_code."
+        "Returns member registrations, Savings applications, share purchases, and "
+        "investment enrollments on which this District Accountant acted, including "
+        "full workflow audit. Filter by application_type and action date in "
+        "Asia/Kolkata; optionally filter to one branch using branch_code."
     ),
     tags=["District Accountant Savings Account Application APIs"],
 )
@@ -377,7 +377,11 @@ def list_district_accountant_workflow_history(
     offset: Annotated[int, Query(ge=0)] = 0,
     application_type: Annotated[
         CashWorkflowApplicationType | None,
-        Query(description="Optional filter: member_registration, savings, or shares"),
+        Query(
+            description=(
+                "Optional filter: member_registration, savings, shares, or investment"
+            )
+        ),
     ] = None,
     from_date: Annotated[
         date | None,
