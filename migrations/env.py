@@ -15,6 +15,13 @@ from app.models.branch_cash_day import (  # noqa: F401
     BranchCashDayAudit,
     BranchCashTransaction,
 )
+from app.models.branch_bank_balance import (  # noqa: F401
+    BranchBankAccount,
+    BranchBankCredit,
+    BranchBankOutflow,
+    BranchBankTransaction,
+    BranchCashDayAdditionalOpening,
+)
 from app.models.branch_savings_withdrawal_limit import (  # noqa: F401
     BranchSavingsWithdrawalLimit,
 )

@@ -24,9 +24,11 @@ from app.schemas.branch_cash_day import (
 )
 from app.services.branch_cash_day_common import (
     _add_audit,
+    _accepted_opening_total,
     _branch_for_user,
     _commit,
     _open_day_for_branch,
+    _verified_totals,
     _transaction_out,
     _transactions,
 )
@@ -204,6 +206,31 @@ def submit_cashier_savings_transaction(
             "Savings account was not found in your branch",
         )
     if data.transaction_type == "withdrawal":
+        (
+            investment_collections,
+            savings_deposits,
+            savings_withdrawals,
+            member_registration_payments,
+            share_purchase_payments,
+        ) = _verified_totals(db, cash_day.id)
+        cash_available = (
+            _accepted_opening_total(db, cash_day)
+            + investment_collections
+            + savings_deposits
+            + member_registration_payments
+            + share_purchase_payments
+            - savings_withdrawals
+        )
+        if data.amount > cash_available:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                (
+                    "Insufficient cash in the current branch cash drawer. "
+                    f"Available: {cash_available:.2f}; required: {data.amount:.2f}. "
+                    "Ask the Branch Accountant to assign additional cash and have "
+                    "the Cashier accept it before retrying the withdrawal."
+                ),
+            )
         member = (
             db.query(MemberApplication)
             .filter(MemberApplication.id == account.member_application_id)

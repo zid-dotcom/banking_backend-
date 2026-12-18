@@ -4,6 +4,15 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.schemas.branch_accountant_online_transaction_report import (
+    OnlineTransactionType,
+)
+from app.schemas.branch_bank_balance import (
+    BranchBankCreditOut,
+    BranchBankOutflowOut,
+    BranchBankTransactionOut,
+)
+
 
 CashDayStatus = Literal[
     "holiday",
@@ -60,6 +69,63 @@ class BranchCashDayOpeningDecision(BaseModel):
         if self.decision == "rejected" and not (self.note and self.note.strip()):
             raise ValueError("A note is required when rejecting opening cash")
         return self
+
+
+class BranchCashDayAdditionalOpeningCreate(BaseModel):
+    amount: Decimal = Field(gt=0, max_digits=14, decimal_places=2)
+    note: str | None = Field(default=None, max_length=1000)
+
+    @model_validator(mode="after")
+    def normalize_note(self) -> Self:
+        if self.note is not None:
+            self.note = self.note.strip() or None
+        return self
+
+
+class BranchCashDayAdditionalOpeningDecision(BaseModel):
+    decision: Literal["accepted", "rejected"]
+    note: str | None = Field(default=None, max_length=1000)
+
+    @model_validator(mode="after")
+    def normalize_decision_note(self) -> Self:
+        if self.note is not None:
+            self.note = self.note.strip() or None
+        if self.decision == "rejected" and not self.note:
+            raise ValueError("A note is required when rejecting an additional opening")
+        return self
+
+
+class BranchCashDayAdditionalOpeningOut(BaseModel):
+    id: int
+    cash_day_id: int
+    business_date: date
+    amount: Decimal
+    status: Literal["awaiting_cashier", "accepted", "rejected"]
+    submitted_by_user_id: int
+    submitted_by_name: str
+    submitted_at: datetime
+    reviewed_by_user_id: int | None = None
+    reviewed_by_name: str | None = None
+    reviewed_at: datetime | None = None
+    note: str | None = None
+    review_note: str | None = None
+    bank_balance_after: Decimal | None = None
+
+
+class BranchCashDayOpeningAllocationOut(BaseModel):
+    allocation_type: Literal["initial", "additional"]
+    allocation_id: int
+    amount: Decimal
+    status: Literal["awaiting_cashier", "accepted", "rejected"]
+    submitted_by_user_id: int | None = None
+    submitted_by_name: str | None = None
+    submitted_at: datetime | None = None
+    accepted_by_user_id: int | None = None
+    accepted_by_name: str | None = None
+    accepted_at: datetime | None = None
+    note: str | None = None
+    review_note: str | None = None
+    bank_balance_after: Decimal | None = None
 
 
 class BranchCashTransactionCreate(BaseModel):
@@ -190,6 +256,16 @@ class BranchCashDayOut(BaseModel):
     opening_submitted_at: datetime | None = None
     opening_accepted_by_user_id: int | None = None
     opening_accepted_at: datetime | None = None
+    opening_allocations: list[BranchCashDayOpeningAllocationOut] = Field(
+        default_factory=list
+    )
+    total_accepted_opening_cash: Decimal
+    cash_available_amount: Decimal
+    bank_balance_before_opening: Decimal
+    bank_balance_after_opening: Decimal | None = None
+    bank_balance_after_closing: Decimal | None = None
+    bank_balance_after_day: Decimal
+    bank_transactions: list[BranchBankTransactionOut] = Field(default_factory=list)
     total_investment_collections: Decimal
     total_savings_deposits: Decimal
     total_savings_withdrawals: Decimal
@@ -242,7 +318,70 @@ class BranchCashDayReportOut(BaseModel):
     total_cash_withdrawal_count: int
     total_cash_withdrawal_amount: Decimal
     net_cash_movement: Decimal
+    bank_balance_at_start: Decimal
+    bank_balance_at_end: Decimal
+    total_bank_credits: Decimal
+    total_bank_debits: Decimal
+    total_bank_transactions: int
+    bank_transactions: list[BranchBankTransactionOut]
+    bank_transaction_limit: int
+    bank_transaction_offset: int
+    total_bank_outflow_count: int
+    total_bank_outflow_amount: Decimal
+    bank_outflows: list[BranchBankOutflowOut] = Field(default_factory=list)
+    bank_outflow_limit: int
+    bank_outflow_offset: int
     transactions_by_type: list[BranchCashTransactionTypeSummaryOut]
     items: list[BranchCashDayOut]
     limit: int
     offset: int
+
+
+class BranchCashDayStatusSummaryOut(BaseModel):
+    business_date: date
+    status: CashDayStatus
+    accountant_approval_status: AccountantApprovalStatus
+
+
+class BranchOnlineReceivedTypeSummaryOut(BaseModel):
+    transaction_type: OnlineTransactionType
+    transaction_count: int
+    total_amount: Decimal
+
+
+class BranchCashDaySummaryOut(BaseModel):
+    from_date: date | None = None
+    to_date: date | None = None
+    all_dates: bool = False
+    total_cash_days: int
+    total_closed_cash_days: int
+    total_not_closed_cash_days: int
+    total_accountant_pending_days: int
+    total_accountant_returned_days: int
+    cash_days_not_closed: list[BranchCashDayStatusSummaryOut] = Field(
+        default_factory=list
+    )
+    total_verified_cash_transaction_count: int
+    total_cash_received_count: int
+    total_cash_received_amount: Decimal
+    total_cash_withdrawal_count: int
+    total_cash_withdrawal_amount: Decimal
+    net_cash_movement: Decimal
+    cash_transactions_by_type: list[BranchCashTransactionTypeSummaryOut]
+    total_online_verified_transaction_count: int
+    total_online_received_amount: Decimal
+    online_transactions_by_type: list[BranchOnlineReceivedTypeSummaryOut]
+    total_received_count: int
+    total_received_amount: Decimal
+    total_super_admin_credit_count: int
+    total_super_admin_credit_amount: Decimal
+    super_admin_credits: list[BranchBankCreditOut] = Field(default_factory=list)
+    super_admin_credit_limit: int
+    super_admin_credit_offset: int
+    total_bank_outflow_count: int
+    total_bank_outflow_amount: Decimal
+    bank_outflows: list[BranchBankOutflowOut] = Field(default_factory=list)
+    bank_outflow_limit: int
+    bank_outflow_offset: int
+    bank_balance_at_start: Decimal
+    bank_balance_at_end: Decimal

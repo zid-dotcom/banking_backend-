@@ -8,6 +8,9 @@ from app.core.database import get_db
 from app.core.dependencies import require_roles
 from app.models.user import User
 from app.schemas.branch_cash_day import (
+    BranchCashDayAdditionalOpeningCreate,
+    BranchCashDayAdditionalOpeningDecision,
+    BranchCashDayAdditionalOpeningOut,
     BranchCashDayClosingCreate,
     BranchCashDayClosingDecision,
     BranchCashDayHolidayCreate,
@@ -17,6 +20,7 @@ from app.schemas.branch_cash_day import (
     BranchCashDayOpeningUpdate,
     BranchCashDayOut,
     BranchCashDayReportOut,
+    BranchCashDaySummaryOut,
     BranchCashSavingsTransactionCreate,
     CashierSavingsAccountLookupOut,
     BranchCashTransactionBulkCreate,
@@ -36,6 +40,7 @@ from app.services import (
     branch_accountant_online_transaction_service,
     branch_cash_day_report_service,
     branch_cash_day_service,
+    branch_cash_day_summary_service,
     branch_cash_transaction_service,
     branch_savings_withdrawal_limit_service,
 )
@@ -190,6 +195,31 @@ def update_branch_opening_cash(
 
 
 @router.post(
+    "/accountant/branch-cash-days/{cash_day_id}/additional-openings",
+    response_model=BranchCashDayAdditionalOpeningOut,
+    status_code=status.HTTP_201_CREATED,
+    tags=["Branch Accountant Daily Cash APIs"],
+    summary="Assign additional cash to an already-open branch cash day",
+    description=(
+        "Creates a separately tracked same-day cash allocation. The bank is debited "
+        "only after the Cashier accepts the allocation."
+    ),
+)
+def submit_additional_branch_opening_cash(
+    cash_day_id: Annotated[int, Path(gt=0)],
+    data: BranchCashDayAdditionalOpeningCreate,
+    db: Session = Depends(get_db),
+    accountant: User = Depends(require_roles("BRANCH_ACCOUNTANT")),
+):
+    return branch_cash_day_service.submit_additional_opening(
+        db,
+        accountant,
+        cash_day_id,
+        data,
+    )
+
+
+@router.post(
     "/accountant/branch-cash-days/holiday",
     response_model=BranchCashDayOut,
     status_code=status.HTTP_201_CREATED,
@@ -256,13 +286,45 @@ def get_accountant_today_branch_cash_day(
 
 
 @router.get(
+    "/accountant/branch-cash-days/summary",
+    response_model=BranchCashDaySummaryOut,
+    tags=["Branch Accountant Daily Cash APIs"],
+    summary="Summarize today's cash and credited online receipts",
+    description=(
+        "Returns summary totals and paginated Super Admin credits and bank outflows. "
+        "With no date filters, summarizes today. Provide both from_date and to_date "
+        "for a range, or set all_dates=true for all history."
+    ),
+)
+async def get_accountant_branch_cash_day_summary(
+    from_date: Annotated[date | None, Query()] = None,
+    to_date: Annotated[date | None, Query()] = None,
+    all_dates: Annotated[bool, Query()] = False,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    db: Session = Depends(get_db),
+    accountant: User = Depends(require_roles("BRANCH_ACCOUNTANT")),
+):
+    return await branch_cash_day_summary_service.get_branch_cash_day_summary(
+        db,
+        accountant,
+        "BRANCH_ACCOUNTANT",
+        from_date,
+        to_date,
+        all_dates,
+        limit,
+        offset,
+    )
+
+
+@router.get(
     "/accountant/branch-cash-days/report",
     response_model=BranchCashDayReportOut,
     tags=["Branch Accountant Daily Cash APIs"],
     summary="View branch cash days and receipt totals for a date range",
     description=(
-        "Set all_dates=true to include all history. Detailed cash days are paginated; "
-        "summary totals cover the complete selected history."
+        "Set all_dates=true to include all history. Cash days, bank movements, and "
+        "bank outflows are paginated; summary totals cover the full selected range."
     ),
 )
 def get_accountant_branch_cash_report(
@@ -340,6 +402,19 @@ def list_cashier_pending_branch_openings(
     return branch_cash_day_service.list_pending_openings(db, cashier)
 
 
+@router.get(
+    "/cashier/branch-cash-days/additional-openings/pending",
+    response_model=list[BranchCashDayAdditionalOpeningOut],
+    tags=["Cashier Daily Cash APIs"],
+    summary="List additional cash allocations awaiting Cashier acceptance",
+)
+def list_cashier_pending_additional_openings(
+    db: Session = Depends(get_db),
+    cashier: User = Depends(require_roles("CASHIER")),
+):
+    return branch_cash_day_service.list_pending_additional_openings(db, cashier)
+
+
 @router.patch(
     "/cashier/branch-cash-days/{cash_day_id}/opening-decision",
     response_model=BranchCashDayOut,
@@ -356,6 +431,28 @@ def decide_cashier_branch_opening(
         db,
         cashier,
         cash_day_id,
+        data,
+    )
+
+
+@router.patch(
+    "/cashier/branch-cash-days/{cash_day_id}/additional-openings/{allocation_id}/decision",
+    response_model=BranchCashDayAdditionalOpeningOut,
+    tags=["Cashier Daily Cash APIs"],
+    summary="Accept or reject an additional cash allocation",
+)
+def decide_cashier_additional_opening(
+    cash_day_id: Annotated[int, Path(gt=0)],
+    allocation_id: Annotated[int, Path(gt=0)],
+    data: BranchCashDayAdditionalOpeningDecision,
+    db: Session = Depends(get_db),
+    cashier: User = Depends(require_roles("CASHIER")),
+):
+    return branch_cash_day_service.decide_additional_opening(
+        db,
+        cashier,
+        cash_day_id,
+        allocation_id,
         data,
     )
 
@@ -634,8 +731,8 @@ def list_manager_branch_cash_days(
     tags=["Branch Manager Daily Cash APIs"],
     summary="View all cash days and receipt totals for a date range",
     description=(
-        "Set all_dates=true to include all history. Detailed cash days are paginated; "
-        "summary totals cover the complete selected history."
+        "Set all_dates=true to include all history. Cash days, bank movements, and "
+        "bank outflows are paginated; summary totals cover the full selected range."
     ),
 )
 def get_manager_branch_cash_report(
@@ -659,6 +756,38 @@ def get_manager_branch_cash_report(
         from_date,
         to_date,
         all_dates,
+    )
+
+
+@router.get(
+    "/branch-manager/branch-cash-days/summary",
+    response_model=BranchCashDaySummaryOut,
+    tags=["Branch Manager Daily Cash APIs"],
+    summary="Summarize today's cash and credited online receipts",
+    description=(
+        "Returns summary totals and paginated Super Admin credits and bank outflows. "
+        "With no date filters, summarizes today. Provide both from_date and to_date "
+        "for a range, or set all_dates=true for all history."
+    ),
+)
+async def get_manager_branch_cash_day_summary(
+    from_date: Annotated[date | None, Query()] = None,
+    to_date: Annotated[date | None, Query()] = None,
+    all_dates: Annotated[bool, Query()] = False,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    db: Session = Depends(get_db),
+    manager: User = Depends(require_roles("BRANCH_MANAGER")),
+):
+    return await branch_cash_day_summary_service.get_branch_cash_day_summary(
+        db,
+        manager,
+        "BRANCH_MANAGER",
+        from_date,
+        to_date,
+        all_dates,
+        limit,
+        offset,
     )
 
 

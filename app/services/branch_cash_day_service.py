@@ -4,9 +4,13 @@ from fastapi import HTTPException, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.models.branch_bank_balance import BranchCashDayAdditionalOpening
 from app.models.branch_cash_day import BranchCashDay, BranchCashTransaction
 from app.models.user import User
 from app.schemas.branch_cash_day import (
+    BranchCashDayAdditionalOpeningCreate,
+    BranchCashDayAdditionalOpeningDecision,
+    BranchCashDayAdditionalOpeningOut,
     BranchCashDayClosingCreate,
     BranchCashDayClosingDecision,
     BranchCashDayHolidayCreate,
@@ -19,6 +23,7 @@ from app.schemas.branch_cash_day import (
 )
 from app.services.branch_cash_day_common import (
     _add_audit,
+    _additional_opening_out,
     _branch_for_user,
     _business_today,
     _commit,
@@ -29,6 +34,7 @@ from app.services.branch_cash_day_common import (
 )
 from app.services.branch_cash_day_scheduler import ensure_upcoming_sunday_holidays
 from app.services.cost_centre_service import lock_cost_centre_for_branch
+from app.services.branch_bank_balance_service import record_bank_movement
 
 
 def submit_opening(
@@ -214,6 +220,24 @@ def decide_opening(
             "Cash day is not awaiting cashier opening confirmation",
         )
     if data.decision == "accepted":
+        if cash_day.opening_amount is None:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "Cash day has no opening amount to accept",
+            )
+        record_bank_movement(
+            db,
+            branch,
+            cash_day.opening_amount,
+            "debit",
+            "cash_day_opening",
+            cashier,
+            cash_day.business_date,
+            "cash_day_opening",
+            cash_day.id,
+            cash_day.id,
+            data.note,
+        )
         cash_day.status = "open"
         cash_day.opening_accepted_by_user_id = cashier.id
         cash_day.opening_accepted_at = datetime.utcnow()
@@ -226,6 +250,134 @@ def decide_opening(
     )
     _commit(db, "Could not save cashier opening decision")
     return _day_out(db, cash_day)
+
+
+def submit_additional_opening(
+    db: Session,
+    accountant: User,
+    cash_day_id: int,
+    data: BranchCashDayAdditionalOpeningCreate,
+) -> BranchCashDayAdditionalOpeningOut:
+    branch = _branch_for_user(db, accountant, "BRANCH_ACCOUNTANT")
+    cash_day = _get_day(db, cash_day_id, branch.id, for_update=True)
+    if cash_day.status != "open" or cash_day.opening_accepted_at is None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Additional cash can be assigned only to an open, cashier-accepted cash day",
+        )
+    allocation = BranchCashDayAdditionalOpening(
+        cash_day_id=cash_day.id,
+        amount=data.amount,
+        status="awaiting_cashier",
+        submitted_by_user_id=accountant.id,
+        submitted_at=datetime.utcnow(),
+        note=data.note,
+    )
+    db.add(allocation)
+    db.flush()
+    _add_audit(
+        db,
+        cash_day,
+        accountant,
+        "additional_opening_submitted",
+        f"Additional cash allocation: {data.amount}"
+        + (f". {data.note}" if data.note else ""),
+    )
+    _commit(db, "Could not submit additional branch cash")
+    return _additional_opening_out(db, allocation)
+
+
+def list_pending_additional_openings(
+    db: Session,
+    cashier: User,
+) -> list[BranchCashDayAdditionalOpeningOut]:
+    branch = _branch_for_user(db, cashier, "CASHIER")
+    allocations = (
+        db.query(BranchCashDayAdditionalOpening)
+        .join(
+            BranchCashDay,
+            BranchCashDay.id == BranchCashDayAdditionalOpening.cash_day_id,
+        )
+        .filter(
+            BranchCashDay.branch_office_id == branch.id,
+            BranchCashDay.status == "open",
+            BranchCashDayAdditionalOpening.status == "awaiting_cashier",
+        )
+        .order_by(
+            BranchCashDay.business_date,
+            BranchCashDayAdditionalOpening.submitted_at,
+            BranchCashDayAdditionalOpening.id,
+        )
+        .all()
+    )
+    return [_additional_opening_out(db, allocation) for allocation in allocations]
+
+
+def decide_additional_opening(
+    db: Session,
+    cashier: User,
+    cash_day_id: int,
+    allocation_id: int,
+    data: BranchCashDayAdditionalOpeningDecision,
+) -> BranchCashDayAdditionalOpeningOut:
+    branch = _branch_for_user(db, cashier, "CASHIER")
+    cash_day = _get_day(db, cash_day_id, branch.id, for_update=True)
+    if cash_day.status != "open":
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Additional cash can be accepted only while the cash day is open",
+        )
+    allocation = (
+        db.query(BranchCashDayAdditionalOpening)
+        .filter(
+            BranchCashDayAdditionalOpening.id == allocation_id,
+            BranchCashDayAdditionalOpening.cash_day_id == cash_day.id,
+        )
+        .with_for_update()
+        .first()
+    )
+    if allocation is None:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            "Additional cash allocation not found",
+        )
+    if allocation.status != "awaiting_cashier":
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Additional cash allocation has already been reviewed",
+        )
+
+    if data.decision == "accepted":
+        record_bank_movement(
+            db,
+            branch,
+            allocation.amount,
+            "debit",
+            "cash_day_additional_opening",
+            cashier,
+            cash_day.business_date,
+            "cash_day_additional_opening",
+            allocation.id,
+            cash_day.id,
+            data.note or allocation.note,
+        )
+        allocation.status = "accepted"
+        event_type = "additional_opening_accepted"
+    else:
+        allocation.status = "rejected"
+        event_type = "additional_opening_rejected"
+    allocation.reviewed_by_user_id = cashier.id
+    allocation.reviewed_at = datetime.utcnow()
+    allocation.review_note = data.note
+    _add_audit(
+        db,
+        cash_day,
+        cashier,
+        event_type,
+        data.note or allocation.note,
+    )
+    _commit(db, "Could not save additional cash decision")
+    return _additional_opening_out(db, allocation)
 
 
 def get_cashier_current_day(db: Session, cashier: User) -> BranchCashDayOut:
@@ -350,10 +502,10 @@ def decide_closing(
         event_type = "closing_returned"
         audit_note = f"Correction required: {data.note.strip()}"
     else:
-        if cash_day.opening_amount is None:
+        if cash_day.opening_amount is None or cash_day.opening_accepted_at is None:
             raise HTTPException(
                 status.HTTP_409_CONFLICT,
-                "Cash day has no opening amount to reconcile",
+                "Cash day has no accepted opening amount to reconcile",
             )
         (
             investment,
@@ -362,8 +514,20 @@ def decide_closing(
             registration_payments,
             share_payments,
         ) = _verified_totals(db, cash_day.id)
+        accepted_opening_total = sum(
+            (
+                allocation.amount
+                for allocation in db.query(BranchCashDayAdditionalOpening)
+                .filter(
+                    BranchCashDayAdditionalOpening.cash_day_id == cash_day.id,
+                    BranchCashDayAdditionalOpening.status == "accepted",
+                )
+                .all()
+            ),
+            cash_day.opening_amount,
+        )
         expected_amount = (
-            cash_day.opening_amount
+            accepted_opening_total
             + investment
             + deposits
             + registration_payments
@@ -375,6 +539,19 @@ def decide_closing(
                 status.HTTP_409_CONFLICT,
                 "Closing cash does not match opening cash plus verified receipts and Savings deposits minus withdrawals",
             )
+        record_bank_movement(
+            db,
+            branch,
+            cash_day.closing_amount,
+            "credit",
+            "cash_day_closing_return",
+            accountant,
+            cash_day.business_date,
+            "cash_day_closing",
+            cash_day.id,
+            cash_day.id,
+            data.note,
+        )
         cash_day.status = "approved"
         cash_day.closing_approved_by_user_id = accountant.id
         cash_day.closing_approved_at = datetime.utcnow()

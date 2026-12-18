@@ -4,6 +4,7 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, status
+from sqlalchemy import and_, func, or_
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -12,6 +13,11 @@ from app.models.branch_cash_day import (
     BranchCashDay,
     BranchCashDayAudit,
     BranchCashTransaction,
+)
+from app.models.branch_bank_balance import (
+    BranchBankAccount,
+    BranchBankTransaction,
+    BranchCashDayAdditionalOpening,
 )
 from app.models.account_application import SavingsAccountApplication
 from app.models.investment_enrollment import InvestmentEnrollment
@@ -24,11 +30,14 @@ from app.models.savings_scheme import SavingsScheme
 from app.models.share import Share
 from app.models.user import User
 from app.schemas.branch_cash_day import (
+    BranchCashDayAdditionalOpeningOut,
     BranchCashDayOut,
+    BranchCashDayOpeningAllocationOut,
     BranchCashDayReportOut,
     BranchCashTransactionOut,
     BranchCashTransactionTypeSummaryOut,
 )
+from app.schemas.branch_bank_balance import BranchBankTransactionOut
 
 logger = logging.getLogger(__name__)
 _BUSINESS_TIMEZONE = ZoneInfo("Asia/Kolkata")
@@ -129,6 +138,293 @@ def _verified_totals(
         member_registration_payments,
         share_purchase_payments,
     )
+
+
+def _accepted_opening_total(
+    db: Session,
+    cash_day: BranchCashDay,
+) -> Decimal:
+    initial_amount = (
+        cash_day.opening_amount or _MONEY_ZERO
+        if cash_day.opening_accepted_at is not None
+        else _MONEY_ZERO
+    )
+    additional_amount = (
+        db.query(func.coalesce(func.sum(BranchCashDayAdditionalOpening.amount), 0))
+        .filter(
+            BranchCashDayAdditionalOpening.cash_day_id == cash_day.id,
+            BranchCashDayAdditionalOpening.status == "accepted",
+        )
+        .scalar()
+    )
+    return initial_amount + Decimal(additional_amount or 0)
+
+
+def _opening_allocations_out(
+    db: Session,
+    cash_day: BranchCashDay,
+) -> list[BranchCashDayOpeningAllocationOut]:
+    allocations = []
+    initial_transaction = (
+        db.query(BranchBankTransaction)
+        .filter(
+            BranchBankTransaction.source_type == "cash_day_opening",
+            BranchBankTransaction.source_id == cash_day.id,
+        )
+        .first()
+    )
+    if cash_day.opening_amount is not None:
+        allocations.append(
+            BranchCashDayOpeningAllocationOut(
+                allocation_type="initial",
+                allocation_id=cash_day.id,
+                amount=cash_day.opening_amount,
+                status=(
+                    "accepted"
+                    if cash_day.opening_accepted_at is not None
+                    else "awaiting_cashier"
+                ),
+                submitted_by_user_id=cash_day.opening_submitted_by_user_id,
+                submitted_by_name=_actor_name(
+                    db,
+                    cash_day.opening_submitted_by_user_id,
+                ),
+                submitted_at=cash_day.opening_submitted_at,
+                accepted_by_user_id=cash_day.opening_accepted_by_user_id,
+                accepted_by_name=_actor_name(
+                    db,
+                    cash_day.opening_accepted_by_user_id,
+                ),
+                accepted_at=cash_day.opening_accepted_at,
+                bank_balance_after=(
+                    initial_transaction.balance_after
+                    if initial_transaction is not None
+                    else None
+                ),
+            )
+        )
+
+    additional_allocations = (
+        db.query(BranchCashDayAdditionalOpening)
+        .filter(BranchCashDayAdditionalOpening.cash_day_id == cash_day.id)
+        .order_by(
+            BranchCashDayAdditionalOpening.submitted_at,
+            BranchCashDayAdditionalOpening.id,
+        )
+        .all()
+    )
+    additional_transactions = (
+        db.query(BranchBankTransaction)
+        .filter(
+            BranchBankTransaction.source_type == "cash_day_additional_opening",
+            BranchBankTransaction.source_id.in_(
+                [allocation.id for allocation in additional_allocations]
+            ),
+        )
+        .all()
+        if additional_allocations
+        else []
+    )
+    transaction_by_allocation_id = {
+        transaction.source_id: transaction
+        for transaction in additional_transactions
+    }
+    allocations.extend(
+        BranchCashDayOpeningAllocationOut(
+            allocation_type="additional",
+            allocation_id=allocation.id,
+            amount=allocation.amount,
+            status=allocation.status,
+            submitted_by_user_id=allocation.submitted_by_user_id,
+            submitted_by_name=_actor_name(db, allocation.submitted_by_user_id),
+            submitted_at=allocation.submitted_at,
+            accepted_by_user_id=(
+                allocation.reviewed_by_user_id
+                if allocation.status == "accepted"
+                else None
+            ),
+            accepted_by_name=(
+                _actor_name(db, allocation.reviewed_by_user_id)
+                if allocation.status == "accepted"
+                else None
+            ),
+            accepted_at=(
+                allocation.reviewed_at
+                if allocation.status == "accepted"
+                else None
+            ),
+            note=allocation.note,
+            bank_balance_after=(
+                transaction_by_allocation_id[allocation.id].balance_after
+                if allocation.id in transaction_by_allocation_id
+                else None
+            ),
+        )
+        for allocation in additional_allocations
+    )
+    return allocations
+
+
+def _additional_opening_out(
+    db: Session,
+    allocation: BranchCashDayAdditionalOpening,
+) -> BranchCashDayAdditionalOpeningOut:
+    cash_day = db.get(BranchCashDay, allocation.cash_day_id)
+    if cash_day is None:
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "Additional cash allocation references a missing cash day",
+        )
+    bank_transaction = (
+        db.query(BranchBankTransaction)
+        .filter(
+            BranchBankTransaction.source_type == "cash_day_additional_opening",
+            BranchBankTransaction.source_id == allocation.id,
+        )
+        .first()
+    )
+    return BranchCashDayAdditionalOpeningOut(
+        id=allocation.id,
+        cash_day_id=cash_day.id,
+        business_date=cash_day.business_date,
+        amount=allocation.amount,
+        status=allocation.status,
+        submitted_by_user_id=allocation.submitted_by_user_id,
+        submitted_by_name=_actor_name(db, allocation.submitted_by_user_id) or "",
+        submitted_at=allocation.submitted_at,
+        reviewed_by_user_id=allocation.reviewed_by_user_id,
+        reviewed_by_name=_actor_name(db, allocation.reviewed_by_user_id),
+        reviewed_at=allocation.reviewed_at,
+        note=allocation.note,
+        review_note=allocation.review_note,
+        bank_balance_after=(
+            bank_transaction.balance_after if bank_transaction is not None else None
+        ),
+    )
+
+
+def _bank_transactions_for_cash_day(
+    db: Session,
+    cash_day: BranchCashDay,
+) -> list[BranchBankTransactionOut]:
+    rows = (
+        db.query(BranchBankTransaction, User.full_name)
+        .join(User, User.id == BranchBankTransaction.actor_user_id)
+        .filter(BranchBankTransaction.cash_day_id == cash_day.id)
+        .order_by(BranchBankTransaction.created_at, BranchBankTransaction.id)
+        .all()
+    )
+    return [
+        BranchBankTransactionOut(
+            id=transaction.id,
+            cash_day_id=transaction.cash_day_id,
+            transaction_type=transaction.transaction_type,
+            direction=transaction.direction,
+            amount=transaction.amount,
+            balance_after=transaction.balance_after,
+            business_date=transaction.business_date,
+            actor_user_id=transaction.actor_user_id,
+            actor_name=actor_name,
+            occurred_at=transaction.created_at,
+            note=transaction.note,
+        )
+        for transaction, actor_name in rows
+    ]
+
+
+def _bank_balance_after_day(
+    db: Session,
+    branch_id: int,
+    business_date: date,
+) -> Decimal:
+    transaction = (
+        db.query(BranchBankTransaction)
+        .join(
+            BranchBankAccount,
+            BranchBankAccount.id == BranchBankTransaction.branch_bank_account_id,
+        )
+        .filter(
+            BranchBankAccount.branch_office_id == branch_id,
+            BranchBankTransaction.business_date <= business_date,
+        )
+        .order_by(
+            BranchBankTransaction.business_date.desc(),
+            BranchBankTransaction.created_at.desc(),
+            BranchBankTransaction.id.desc(),
+        )
+        .first()
+    )
+    return transaction.balance_after if transaction is not None else _MONEY_ZERO
+
+
+def _cash_day_bank_movement(
+    db: Session,
+    cash_day: BranchCashDay,
+    transaction_type: str,
+) -> BranchBankTransaction | None:
+    return (
+        db.query(BranchBankTransaction)
+        .filter(
+            BranchBankTransaction.cash_day_id == cash_day.id,
+            BranchBankTransaction.transaction_type == transaction_type,
+        )
+        .order_by(BranchBankTransaction.id.desc())
+        .first()
+    )
+
+
+def _bank_balance_before_opening(
+    db: Session,
+    cash_day: BranchCashDay,
+) -> Decimal:
+    opening_movement = _cash_day_bank_movement(
+        db,
+        cash_day,
+        "cash_day_opening",
+    )
+    if opening_movement is not None:
+        if opening_movement.direction == "debit":
+            return opening_movement.balance_after + opening_movement.amount
+        return opening_movement.balance_after - opening_movement.amount
+
+    before_opening_at = (
+        cash_day.opening_accepted_at or cash_day.opening_submitted_at
+    )
+    transactions = db.query(BranchBankTransaction).join(
+        BranchBankAccount,
+        BranchBankAccount.id == BranchBankTransaction.branch_bank_account_id,
+    ).filter(
+        BranchBankAccount.branch_office_id == cash_day.branch_office_id,
+    )
+    if before_opening_at is None:
+        transactions = transactions.filter(
+            BranchBankTransaction.business_date < cash_day.business_date,
+        )
+    else:
+        transactions = transactions.filter(
+            or_(
+                BranchBankTransaction.business_date < cash_day.business_date,
+                and_(
+                    BranchBankTransaction.business_date == cash_day.business_date,
+                    BranchBankTransaction.created_at <= before_opening_at,
+                ),
+            ),
+        )
+    transaction = transactions.order_by(
+        BranchBankTransaction.business_date.desc(),
+        BranchBankTransaction.created_at.desc(),
+        BranchBankTransaction.id.desc(),
+    ).first()
+    return transaction.balance_after if transaction is not None else _MONEY_ZERO
+
+
+def _bank_balance_after_cash_day_stage(
+    db: Session,
+    cash_day: BranchCashDay,
+    transaction_type: str,
+) -> Decimal | None:
+    transaction = _cash_day_bank_movement(db, cash_day, transaction_type)
+    return transaction.balance_after if transaction is not None else None
 
 
 def _transaction_type_summaries(
@@ -336,16 +632,23 @@ def _day_out(db: Session, cash_day: BranchCashDay) -> BranchCashDayOut:
         total_cash_withdrawal_count,
         total_cash_withdrawal_amount,
     ) = _transaction_type_summaries(transactions)
+    total_accepted_opening_cash = _accepted_opening_total(db, cash_day)
+    initial_opening_accepted = cash_day.opening_accepted_at is not None
     expected_closing = (
-        cash_day.opening_amount
+        total_accepted_opening_cash
         + investment_collections
         + savings_deposits
         + member_registration_payments
         + share_purchase_payments
         - savings_withdrawals
-        if cash_day.opening_amount is not None
+        if initial_opening_accepted
         and cash_day.status != "holiday"
         else None
+    )
+    cash_available = (
+        _MONEY_ZERO
+        if cash_day.status in {"approved", "holiday"} or not initial_opening_accepted
+        else expected_closing or _MONEY_ZERO
     )
     if cash_day.status == "open" and cash_day.closing_submitted_at is not None:
         accountant_approval_status = "returned_for_correction"
@@ -367,6 +670,26 @@ def _day_out(db: Session, cash_day: BranchCashDay) -> BranchCashDayOut:
         opening_submitted_at=cash_day.opening_submitted_at,
         opening_accepted_by_user_id=cash_day.opening_accepted_by_user_id,
         opening_accepted_at=cash_day.opening_accepted_at,
+        opening_allocations=_opening_allocations_out(db, cash_day),
+        total_accepted_opening_cash=total_accepted_opening_cash,
+        cash_available_amount=cash_available,
+        bank_balance_before_opening=_bank_balance_before_opening(db, cash_day),
+        bank_balance_after_opening=_bank_balance_after_cash_day_stage(
+            db,
+            cash_day,
+            "cash_day_opening",
+        ),
+        bank_balance_after_closing=_bank_balance_after_cash_day_stage(
+            db,
+            cash_day,
+            "cash_day_closing_return",
+        ),
+        bank_balance_after_day=_bank_balance_after_day(
+            db,
+            cash_day.branch_office_id,
+            cash_day.business_date,
+        ),
+        bank_transactions=_bank_transactions_for_cash_day(db, cash_day),
         total_investment_collections=investment_collections,
         total_savings_deposits=savings_deposits,
         total_savings_withdrawals=savings_withdrawals,

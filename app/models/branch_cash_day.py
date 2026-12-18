@@ -184,6 +184,8 @@ class BranchCashDayAudit(Base):
         CheckConstraint(
             "event_type IN ('holiday_marked', 'opening_submitted', "
             "'opening_updated', 'opening_accepted', 'opening_rejected', "
+            "'additional_opening_submitted', 'additional_opening_accepted', "
+            "'additional_opening_rejected', "
             "'transaction_submitted', 'transaction_verified', "
             "'transaction_rejected', 'closing_submitted', 'closing_returned', "
             "'closing_approved')",

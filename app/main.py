@@ -12,6 +12,7 @@ from app.routers import (
     account_applications,
     auth,
     branch_accountant_member_directory,
+    branch_bank_balance,
     branch_manager_member_directory,
     branch_cash_day,
     cost_centres,
@@ -232,6 +233,7 @@ app.add_middleware(
 app.include_router(auth.router)
 app.include_router(member_auth.router)
 app.include_router(branch_accountant_member_directory.router)
+app.include_router(branch_bank_balance.router)
 app.include_router(branch_manager_member_directory.router)
 app.include_router(branch_cash_day.router)
 app.include_router(district_accountant_member_directory.router)

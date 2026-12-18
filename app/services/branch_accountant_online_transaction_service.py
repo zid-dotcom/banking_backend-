@@ -168,6 +168,7 @@ async def get_online_transaction_report(
     to_date: date | None,
     role_code: str = "BRANCH_ACCOUNTANT",
     all_dates: bool = False,
+    include_items: bool = True,
 ) -> BranchAccountantOnlineTransactionReportOut:
     if all_dates and (from_date is not None or to_date is not None):
         raise HTTPException(
@@ -366,7 +367,7 @@ async def get_online_transaction_report(
         else:
             summary["not_credited_count"] += 1
 
-    page = entries[offset : offset + limit]
+    page = entries[offset : offset + limit] if include_items else []
     items = []
     for item, proof_key in page:
         if proof_key:
