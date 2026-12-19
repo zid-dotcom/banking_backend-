@@ -321,6 +321,11 @@ class BranchCashDayReportOut(BaseModel):
     bank_balance_at_start: Decimal
     bank_balance_at_end: Decimal
     total_bank_credits: Decimal
+    total_super_admin_credit_count: int
+    total_super_admin_credit_amount: Decimal
+    super_admin_credits: list[BranchBankCreditOut] = Field(default_factory=list)
+    super_admin_credit_limit: int
+    super_admin_credit_offset: int
     total_bank_debits: Decimal
     total_bank_transactions: int
     bank_transactions: list[BranchBankTransactionOut]

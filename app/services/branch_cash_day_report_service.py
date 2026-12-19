@@ -13,6 +13,7 @@ from app.models.branch_bank_balance import (
 from app.models.branch_cash_day import BranchCashDay, BranchCashTransaction
 from app.models.user import User
 from app.schemas.branch_bank_balance import (
+    BranchBankCreditOut,
     BranchBankOutflowOut,
     BranchBankTransactionOut,
 )
@@ -167,6 +168,37 @@ def get_cash_day_report(
         .with_entities(func.coalesce(func.sum(BranchBankTransaction.amount), 0))
         .scalar()
     )
+    super_admin_credit_query = filtered_bank_query.filter(
+        BranchBankTransaction.source_type == "super_admin_credit"
+    )
+    total_super_admin_credit_count = super_admin_credit_query.count()
+    total_super_admin_credit_amount = (
+        super_admin_credit_query.with_entities(
+            func.coalesce(func.sum(BranchBankTransaction.amount), 0)
+        ).scalar()
+    )
+    super_admin_credit_rows = (
+        super_admin_credit_query.order_by(
+            BranchBankTransaction.business_date.desc(),
+            BranchBankTransaction.created_at.desc(),
+            BranchBankTransaction.id.desc(),
+        )
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+    super_admin_credits = [
+        BranchBankCreditOut(
+            id=transaction.source_id,
+            amount=transaction.amount,
+            balance_after=transaction.balance_after,
+            credited_by_user_id=transaction.actor_user_id,
+            credited_by_name=credited_by_name,
+            credited_at=transaction.created_at,
+            note=transaction.note,
+        )
+        for transaction, credited_by_name in super_admin_credit_rows
+    ]
     total_bank_debits = (
         filtered_bank_query.filter(BranchBankTransaction.direction == "debit")
         .with_entities(func.coalesce(func.sum(BranchBankTransaction.amount), 0))
@@ -300,6 +332,13 @@ def get_cash_day_report(
         bank_balance_at_start=bank_balance_at_start,
         bank_balance_at_end=bank_balance_at_end,
         total_bank_credits=Decimal(total_bank_credits or 0),
+        total_super_admin_credit_count=total_super_admin_credit_count,
+        total_super_admin_credit_amount=Decimal(
+            total_super_admin_credit_amount or 0
+        ),
+        super_admin_credits=super_admin_credits,
+        super_admin_credit_limit=limit,
+        super_admin_credit_offset=offset,
         total_bank_debits=Decimal(total_bank_debits or 0),
         total_bank_transactions=total_bank_transactions,
         bank_transactions=[
