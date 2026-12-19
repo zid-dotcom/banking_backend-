@@ -1,6 +1,7 @@
 from datetime import datetime
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     Column,
     Date,
@@ -84,14 +85,19 @@ class FixedDepositAccountApplication(Base):
     )
     scheme_id = Column(Integer, ForeignKey("deposit_schemes.id"), nullable=False)
     deposit_amount = Column(Numeric(14, 2), nullable=False)
-    nominee_name = Column(String(150), nullable=False)
-    nominee_relationship = Column(String(60), nullable=False)
-    nominee_date_of_birth = Column(Date, nullable=False)
+    nominee_name = Column(String(150), nullable=True)
+    nominee_relationship = Column(String(60), nullable=True)
+    nominee_date_of_birth = Column(Date, nullable=True)
     nominee_aadhaar_encrypted = Column(Text, nullable=True)
     nominee_aadhaar_last4 = Column(String(4), nullable=True)
+    nominee_aadhaar_front_key = Column(String(300), nullable=True)
+    nominee_aadhaar_back_key = Column(String(300), nullable=True)
+    nominee_pan_encrypted = Column(Text, nullable=True)
+    nominee_pan_last4 = Column(String(4), nullable=True)
     payment_method = Column(String(20), nullable=True)
     payment_transaction_id = Column(String(120), nullable=True)
     payment_proof_key = Column(String(300), nullable=True)
+    auto_renewal_requested = Column(Boolean, nullable=False, default=False)
     branch_office_id = Column(Integer, ForeignKey("offices.id"), nullable=False)
     submitted_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     application_status = Column(String(20), nullable=False, default="pending")

@@ -13,6 +13,8 @@ from app.models.user import User
 from app.schemas.account_application import (
     AccountApplicationCreate,
     AccountApplicationOut,
+    FixedDepositApplicationCreate,
+    FixedDepositMemberNomineeOut,
 )
 from app.schemas.savings_cash_workflow import SavingsCashApplicationOut
 from app.services import account_application_service, savings_cash_workflow_service
@@ -36,7 +38,10 @@ def account_application_form(
     nominee_date_of_birth: Annotated[date, Form()],
     payment_transaction_id: Annotated[
         str | None,
-        Form(max_length=120),
+        Form(
+            max_length=120,
+            description="Required UTR/transaction ID for online payment",
+        ),
     ] = None,
     nominee_aadhaar_number: Annotated[
         str | None,
@@ -55,6 +60,59 @@ def account_application_form(
                 "nominee_relationship": nominee_relationship,
                 "nominee_date_of_birth": nominee_date_of_birth,
                 "nominee_aadhaar_number": nominee_aadhaar_number,
+            }
+        )
+    except ValidationError as exc:
+        raise RequestValidationError(exc.errors()) from exc
+
+
+def fixed_deposit_application_form(
+    member_code: Annotated[str, Form(min_length=1, max_length=40)],
+    scheme_code: Annotated[str, Form(min_length=1, max_length=20)],
+    deposit_amount: Annotated[
+        Decimal,
+        Form(gt=0, max_digits=14, decimal_places=2),
+    ],
+    payment_method: Annotated[Literal["online", "cash"], Form()],
+    auto_renewal_requested: Annotated[bool, Form()] = False,
+    nominee_source: Annotated[Literal["existing", "new"] | None, Form()] = None,
+    payment_transaction_id: Annotated[
+        str | None,
+        Form(
+            max_length=120,
+            description="Required UTR/transaction ID for online payment",
+        ),
+    ] = None,
+    nominee_name: Annotated[str | None, Form(max_length=150)] = None,
+    nominee_relationship: Annotated[
+        str | None,
+        Form(max_length=60),
+    ] = None,
+    nominee_date_of_birth: Annotated[date | None, Form()] = None,
+    nominee_aadhaar_number: Annotated[
+        str | None,
+        Form(max_length=12),
+    ] = None,
+    nominee_pan_number: Annotated[
+        str | None,
+        Form(max_length=10),
+    ] = None,
+) -> FixedDepositApplicationCreate:
+    try:
+        return FixedDepositApplicationCreate.model_validate(
+            {
+                "member_code": member_code,
+                "scheme_code": scheme_code,
+                "deposit_amount": deposit_amount,
+                "payment_method": payment_method,
+                "payment_transaction_id": payment_transaction_id,
+                "auto_renewal_requested": auto_renewal_requested,
+                "nominee_source": nominee_source,
+                "nominee_name": nominee_name,
+                "nominee_relationship": nominee_relationship,
+                "nominee_date_of_birth": nominee_date_of_birth,
+                "nominee_aadhaar_number": nominee_aadhaar_number,
+                "nominee_pan_number": nominee_pan_number,
             }
         )
     except ValidationError as exc:
@@ -176,10 +234,28 @@ async def list_pending_fixed_deposit_account_applications(
     response_model=AccountApplicationOut,
     status_code=status.HTTP_201_CREATED,
     tags=["Staff Account Application APIs"],
+    summary="Submit an FD purchase application for a member",
+    description=(
+        "Online payment requires a UTR/transaction ID and payment proof image. "
+        "Choose the registered nominee or provide a new nominee with Aadhaar "
+        "front/back images. Auto-renewal is a member opt-in when allowed by the "
+        "scheme; interest payout frequency is fixed by the selected scheme."
+    ),
 )
 async def create_fixed_deposit_account_application(
-    data: AccountApplicationCreate = Depends(account_application_form),
-    payment_screenshot: UploadFile | None = File(default=None),
+    data: FixedDepositApplicationCreate = Depends(fixed_deposit_application_form),
+    payment_screenshot: UploadFile | None = File(
+        default=None,
+        description="Required proof image for online payment",
+    ),
+    nominee_aadhaar_front: UploadFile | None = File(
+        default=None,
+        description="Required when submitting a new nominee",
+    ),
+    nominee_aadhaar_back: UploadFile | None = File(
+        default=None,
+        description="Required when submitting a new nominee",
+    ),
     db: Session = Depends(get_db),
     staff: User = Depends(get_current_user),
 ):
@@ -188,4 +264,24 @@ async def create_fixed_deposit_account_application(
         data,
         staff,
         payment_screenshot,
+        nominee_aadhaar_front,
+        nominee_aadhaar_back,
+    )
+
+
+@router.get(
+    "/staff/fd-account-applications/member/{member_code}/nominee",
+    response_model=FixedDepositMemberNomineeOut,
+    tags=["Staff Account Application APIs"],
+    summary="Get an approved member's registered nominee for an FD application",
+)
+async def get_fixed_deposit_member_nominee(
+    member_code: str,
+    db: Session = Depends(get_db),
+    staff: User = Depends(get_current_user),
+):
+    return await account_application_service.get_fixed_deposit_member_nominee(
+        db,
+        staff,
+        member_code,
     )

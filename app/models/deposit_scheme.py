@@ -35,6 +35,10 @@ class DepositScheme(Base):
             name="ck_deposit_schemes_interest_method",
         ),
         CheckConstraint(
+            "interest_payout_frequency IN ('monthly', 'quarterly', 'maturity')",
+            name="ck_deposit_schemes_interest_payout_frequency",
+        ),
+        CheckConstraint(
             "early_withdrawal_penalty_percent >= 0 AND early_withdrawal_penalty_percent <= 100",
             name="ck_deposit_schemes_early_penalty",
         ),
@@ -57,8 +61,12 @@ class DepositScheme(Base):
     term_months = Column(Integer, nullable=False)
     annual_interest_rate = Column(Numeric(6, 3), nullable=False)
     interest_method = Column(String(30), nullable=False)
+    interest_payout_frequency = Column(String(20), nullable=False, default="maturity")
     early_withdrawal_allowed = Column(Boolean, nullable=False, default=False)
     early_withdrawal_penalty_percent = Column(Numeric(5, 2), nullable=False, default=0)
+    auto_renewal_allowed = Column(Boolean, nullable=False, default=False)
+    loan_against_deposit_allowed = Column(Boolean, nullable=False, default=False)
+    nominee_facility = Column(Boolean, nullable=False, default=True)
     status = Column(String(20), nullable=False, default="inactive")
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)

@@ -1,10 +1,11 @@
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 InterestMethod = Literal["simple", "compound_monthly"]
+InterestPayoutFrequency = Literal["monthly", "quarterly", "maturity"]
 SchemeStatus = Literal["active", "inactive"]
 
 
@@ -16,6 +17,7 @@ class DepositSchemeCreate(BaseModel):
     term_months: int = Field(ge=1, le=600)
     annual_interest_rate: Decimal = Field(ge=0, le=100, max_digits=6, decimal_places=3)
     interest_method: InterestMethod
+    interest_payout_frequency: InterestPayoutFrequency = "maturity"
     early_withdrawal_allowed: bool = False
     early_withdrawal_penalty_percent: Decimal = Field(
         default=Decimal("0"),
@@ -24,6 +26,17 @@ class DepositSchemeCreate(BaseModel):
         max_digits=5,
         decimal_places=2,
     )
+    auto_renewal_allowed: bool = Field(
+        default=False,
+        description="Allows members to opt in to renewal for this scheme; does not renew every account automatically.",
+    )
+    loan_against_deposit_allowed: bool = False
+    nominee_facility: bool = True
+
+    @field_validator("interest_method", mode="before")
+    @classmethod
+    def normalize_interest_method(cls, value: str) -> str:
+        return "compound_monthly" if value == "compound" else value
 
     @model_validator(mode="after")
     def validate_scheme(self) -> "DepositSchemeCreate":
@@ -48,6 +61,7 @@ class DepositSchemeUpdate(BaseModel):
         decimal_places=3,
     )
     interest_method: InterestMethod | None = None
+    interest_payout_frequency: InterestPayoutFrequency | None = None
     early_withdrawal_allowed: bool | None = None
     early_withdrawal_penalty_percent: Decimal | None = Field(
         default=None,
@@ -56,6 +70,14 @@ class DepositSchemeUpdate(BaseModel):
         max_digits=5,
         decimal_places=2,
     )
+    auto_renewal_allowed: bool | None = None
+    loan_against_deposit_allowed: bool | None = None
+    nominee_facility: bool | None = None
+
+    @field_validator("interest_method", mode="before")
+    @classmethod
+    def normalize_interest_method(cls, value: str | None) -> str | None:
+        return "compound_monthly" if value == "compound" else value
 
 
 class DepositSchemeStatusUpdate(BaseModel):
@@ -72,6 +94,10 @@ class DepositSchemeOut(BaseModel):
     term_months: int
     annual_interest_rate: Decimal
     interest_method: str
+    interest_payout_frequency: str
     early_withdrawal_allowed: bool
     early_withdrawal_penalty_percent: Decimal
+    auto_renewal_allowed: bool
+    loan_against_deposit_allowed: bool
+    nominee_facility: bool
     status: str

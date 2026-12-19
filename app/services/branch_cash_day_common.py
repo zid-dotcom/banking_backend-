@@ -440,6 +440,24 @@ def _bank_balance_after_cash_day_stage(
     return transaction.balance_after if transaction is not None else None
 
 
+def _bank_balance_after_openings(
+    db: Session,
+    cash_day: BranchCashDay,
+) -> Decimal | None:
+    transaction = (
+        db.query(BranchBankTransaction)
+        .filter(
+            BranchBankTransaction.cash_day_id == cash_day.id,
+            BranchBankTransaction.transaction_type.in_(
+                ("cash_day_opening", "cash_day_additional_opening")
+            ),
+        )
+        .order_by(BranchBankTransaction.id.desc())
+        .first()
+    )
+    return transaction.balance_after if transaction is not None else None
+
+
 def _transaction_type_summaries(
     transactions: list[BranchCashTransaction],
 ) -> tuple[
@@ -687,11 +705,7 @@ def _day_out(db: Session, cash_day: BranchCashDay) -> BranchCashDayOut:
         total_accepted_opening_cash=total_accepted_opening_cash,
         cash_available_amount=cash_available,
         bank_balance_before_opening=_bank_balance_before_opening(db, cash_day),
-        bank_balance_after_opening=_bank_balance_after_cash_day_stage(
-            db,
-            cash_day,
-            "cash_day_opening",
-        ),
+        bank_balance_after_opening=_bank_balance_after_openings(db, cash_day),
         bank_balance_after_closing=_bank_balance_after_cash_day_stage(
             db,
             cash_day,

@@ -25,8 +25,12 @@ def _to_out(scheme: DepositScheme) -> DepositSchemeOut:
         term_months=scheme.term_months,
         annual_interest_rate=scheme.annual_interest_rate,
         interest_method=scheme.interest_method,
+        interest_payout_frequency=scheme.interest_payout_frequency,
         early_withdrawal_allowed=scheme.early_withdrawal_allowed,
         early_withdrawal_penalty_percent=scheme.early_withdrawal_penalty_percent,
+        auto_renewal_allowed=scheme.auto_renewal_allowed,
+        loan_against_deposit_allowed=scheme.loan_against_deposit_allowed,
+        nominee_facility=scheme.nominee_facility,
         status=scheme.status,
     )
 
