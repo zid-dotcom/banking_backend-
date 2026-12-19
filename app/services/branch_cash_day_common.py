@@ -310,7 +310,20 @@ def _bank_transactions_for_cash_day(
     rows = (
         db.query(BranchBankTransaction, User.full_name)
         .join(User, User.id == BranchBankTransaction.actor_user_id)
-        .filter(BranchBankTransaction.cash_day_id == cash_day.id)
+        .join(
+            BranchBankAccount,
+            BranchBankAccount.id == BranchBankTransaction.branch_bank_account_id,
+        )
+        .filter(
+            BranchBankAccount.branch_office_id == cash_day.branch_office_id,
+            or_(
+                BranchBankTransaction.cash_day_id == cash_day.id,
+                and_(
+                    BranchBankTransaction.transaction_type == "super_admin_credit",
+                    BranchBankTransaction.business_date == cash_day.business_date,
+                ),
+            ),
+        )
         .order_by(BranchBankTransaction.created_at, BranchBankTransaction.id)
         .all()
     )
