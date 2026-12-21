@@ -59,6 +59,10 @@ from app.models.share import Share  # noqa: F401
 from app.models.share_setting import ShareSetting  # noqa: F401
 from app.models.share_workflow import ShareWorkflowReview  # noqa: F401
 from app.models.user import User  # noqa: F401
+from app.models.agriculture import (
+    AgricultureFarmer,
+    AgricultureLandDetail,
+)
 
 
 config = context.config

@@ -1,14 +1,16 @@
 
+from typing import Optional
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
-from sqlalchemy import or_
+from sqlalchemy import or_, func
 
 from app.core.database import get_db
-from app.core.dependencies import get_current_user, require_roles
+from app.core.dependencies import require_roles
 
 from app.models.agriculture.farmer import AgricultureFarmer
-from app.models.agriculture.land_detail import AgricultureLandDetail
 from app.models.member_application import MemberApplication
+from app.models.user import User
 
 from app.schemas.agriculture.farmer import (
     FarmerCreate,
@@ -16,12 +18,15 @@ from app.schemas.agriculture.farmer import (
     FarmerResponse,
 )
 
+
 router = APIRouter(
     prefix="/agriculture/farmers",
     tags=["Agriculture - Farmers"],
 )
 
-AGRICULTURE_ROLES = (
+
+# Roles allowed to access farmer APIs.
+AGRICULTURE_ROLES = [
     "CEO",
     "GM",
     "STATE_MANAGER",
@@ -31,43 +36,139 @@ AGRICULTURE_ROLES = (
     "FIELD_OFFICER",
     "BRANCH_MANAGER",
     "BRANCH_ACCOUNTANT",
-)
+    "AGRICULTURE_OFFICER",
+    "FIELD_ASSISTANT",
+]
 
 
-def get_farmer_or_404(db: Session, farmer_id: int):
-    farmer = db.get(AgricultureFarmer, farmer_id)
+# ---------------------------------------------------------
+# 1. GET ELIGIBLE MEMBERS
+# IMPORTANT: Keep this endpoint ABOVE /{farmer_id}
+# ---------------------------------------------------------
 
-    if not farmer:
-        raise HTTPException(404, "Farmer not found")
+@router.get("/eligible-members")
+def get_eligible_members(
+    search: Optional[str] = Query(
+        None,
+        description="Search by member code, member name or phone number",
+    ),
+    branch_office_id: Optional[int] = Query(
+        None,
+        gt=0,
+        description="Filter by branch office ID",
+    ),
+    skip: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(*AGRICULTURE_ROLES)),
+):
+    """
+    Return approved members who:
+    1. Have an approved membership application.
+    2. Have a member_code.
+    3. Are not already registered as agriculture farmers.
 
-    return farmer
+    The returned member_application_id is used when creating a farmer.
+    """
+
+    query = (
+        db.query(MemberApplication)
+        .outerjoin(
+            AgricultureFarmer,
+            AgricultureFarmer.member_application_id == MemberApplication.id,
+        )
+        .filter(
+            func.lower(MemberApplication.application_status) == "approved",
+            MemberApplication.member_code.isnot(None),
+            func.trim(MemberApplication.member_code) != "",
+            AgricultureFarmer.id.is_(None),
+        )
+    )
+
+    # Optional branch filter.
+    if branch_office_id is not None:
+        query = query.filter(
+            MemberApplication.branch_office_id == branch_office_id
+        )
+
+    # Search by member code, name or phone.
+    if search:
+        search_value = f"%{search.strip()}%"
+
+        query = query.filter(
+            or_(
+                MemberApplication.member_code.ilike(search_value),
+                MemberApplication.full_name.ilike(search_value),
+                MemberApplication.phone.ilike(search_value),
+            )
+        )
+
+    total = query.count()
+
+    members = (
+        query
+        .order_by(MemberApplication.id.desc())
+        .offset(skip)
+        .limit(limit)
+        .all()
+    )
+
+    return {
+        "total": total,
+        "skip": skip,
+        "limit": limit,
+        "members": [
+            {
+                "member_application_id": member.id,
+                "member_code": member.member_code,
+                "full_name": member.full_name,
+                "phone": member.phone,
+                "address": member.address,
+                "branch_office_id": member.branch_office_id,
+            }
+            for member in members
+        ],
+    }
 
 
-@router.post(
-    "",
-    response_model=FarmerResponse,
-    status_code=201,
-)
+# ---------------------------------------------------------
+# 2. CREATE FARMER
+# ---------------------------------------------------------
+
+@router.post("/", response_model=FarmerResponse, status_code=201)
 def create_farmer(
     data: FarmerCreate,
     db: Session = Depends(get_db),
-    current_user=Depends(require_roles(*AGRICULTURE_ROLES)),
+    current_user: User = Depends(require_roles(*AGRICULTURE_ROLES)),
 ):
-    member = db.get(MemberApplication, data.member_application_id)
+    # Find the member application.
+    member = (
+        db.query(MemberApplication)
+        .filter(MemberApplication.id == data.member_application_id)
+        .first()
+    )
 
     if not member:
-        raise HTTPException(404, "Member application not found")
-
-    if (
-        member.application_status != "approved"
-        or not member.member_code
-    ):
         raise HTTPException(
-            400,
-            "Only approved members can register as farmers",
+            status_code=404,
+            detail="Member application not found",
         )
 
-    existing = (
+    # Only approved members can be registered as farmers.
+    if (member.application_status or "").lower() != "approved":
+        raise HTTPException(
+            status_code=400,
+            detail="Only approved members can be registered as farmers",
+        )
+
+    if not member.member_code:
+        raise HTTPException(
+            status_code=400,
+            detail="Member code is not available",
+        )
+
+    # Check whether this member is already registered.
+    existing_farmer = (
         db.query(AgricultureFarmer)
         .filter(
             AgricultureFarmer.member_application_id == member.id
@@ -75,63 +176,64 @@ def create_farmer(
         .first()
     )
 
-    if existing:
+    if existing_farmer:
         raise HTTPException(
-            409,
-            "This member is already registered as a farmer",
+            status_code=409,
+            detail="This member is already registered as a farmer",
         )
 
-    farming_type = data.farming_type.upper()
-
-    if farming_type not in ("OWNER", "TENANT", "BOTH"):
-        raise HTTPException(400, "Invalid farming type")
+    payload = data.model_dump(exclude={"member_application_id"})
 
     farmer = AgricultureFarmer(
         member_application_id=member.id,
         branch_office_id=member.branch_office_id,
-        farming_type=farming_type,
-        occupation=data.occupation,
-        agricultural_experience_years=data.agricultural_experience_years,
-        village=data.village,
-        panchayat=data.panchayat,
-        taluk=data.taluk,
-        district=data.district,
-        state=data.state,
-        pincode=data.pincode,
-        alternative_phone=data.alternative_phone,
-        remarks=data.remarks,
         created_by=current_user.id,
+        **payload,
     )
 
+    db.add(farmer)
+
     try:
-        db.add(farmer)
         db.commit()
         db.refresh(farmer)
-        return farmer
-
     except Exception:
         db.rollback()
-        raise
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to register farmer",
+        )
+
+    return farmer
 
 
-@router.get("", response_model=list[FarmerResponse])
+# ---------------------------------------------------------
+# 3. LIST FARMERS
+# ---------------------------------------------------------
+
+@router.get("/", response_model=list[FarmerResponse])
 def list_farmers(
-    search: str | None = Query(default=None),
-    status: str | None = Query(default="ACTIVE"),
-    branch_office_id: int | None = Query(default=None, gt=0),
-    skip: int = Query(default=0, ge=0),
-    limit: int = Query(default=50, ge=1, le=200),
+    search: Optional[str] = Query(None),
+    status: Optional[str] = Query(None),
+    branch_office_id: Optional[int] = Query(None, gt=0),
+    skip: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
     db: Session = Depends(get_db),
-    current_user=Depends(require_roles(*AGRICULTURE_ROLES)),
+    current_user: User = Depends(require_roles(*AGRICULTURE_ROLES)),
 ):
-    query = db.query(AgricultureFarmer)
+    query = (
+        db.query(AgricultureFarmer)
+        .join(
+            MemberApplication,
+            AgricultureFarmer.member_application_id == MemberApplication.id,
+        )
+    )
 
     if status:
         query = query.filter(
-            AgricultureFarmer.status == status.upper()
+            func.lower(AgricultureFarmer.status) == status.lower()
         )
 
-    if branch_office_id:
+    if branch_office_id is not None:
         query = query.filter(
             AgricultureFarmer.branch_office_id == branch_office_id
         )
@@ -139,87 +241,130 @@ def list_farmers(
     if search:
         search_value = f"%{search.strip()}%"
 
-        query = (
-            query.join(
-                MemberApplication,
-                AgricultureFarmer.member_application_id
-                == MemberApplication.id,
-            )
-            .filter(
-                or_(
-                    AgricultureFarmer.farmer_code.ilike(search_value),
-                    MemberApplication.member_code.ilike(search_value),
-                    MemberApplication.full_name.ilike(search_value),
-                    MemberApplication.phone.ilike(search_value),
-                )
+        query = query.filter(
+            or_(
+                AgricultureFarmer.farmer_code.ilike(search_value),
+                MemberApplication.member_code.ilike(search_value),
+                MemberApplication.full_name.ilike(search_value),
+                MemberApplication.phone.ilike(search_value),
             )
         )
 
     return (
-        query.order_by(AgricultureFarmer.id.desc())
+        query
+        .order_by(AgricultureFarmer.id.desc())
         .offset(skip)
         .limit(limit)
         .all()
     )
 
 
+# ---------------------------------------------------------
+# 4. GET FARMER BY ID
+# ---------------------------------------------------------
+
 @router.get("/{farmer_id}", response_model=FarmerResponse)
 def get_farmer(
     farmer_id: int,
     db: Session = Depends(get_db),
-    current_user=Depends(require_roles(*AGRICULTURE_ROLES)),
+    current_user: User = Depends(require_roles(*AGRICULTURE_ROLES)),
 ):
-    farmer = get_farmer_or_404(db, farmer_id)
+    farmer = (
+        db.query(AgricultureFarmer)
+        .filter(AgricultureFarmer.id == farmer_id)
+        .first()
+    )
+
+    if not farmer:
+        raise HTTPException(
+            status_code=404,
+            detail="Farmer not found",
+        )
 
     return farmer
 
+
+# ---------------------------------------------------------
+# 5. UPDATE FARMER
+# ---------------------------------------------------------
 
 @router.put("/{farmer_id}", response_model=FarmerResponse)
 def update_farmer(
     farmer_id: int,
     data: FarmerUpdate,
     db: Session = Depends(get_db),
-    current_user=Depends(require_roles(*AGRICULTURE_ROLES)),
+    current_user: User = Depends(require_roles(*AGRICULTURE_ROLES)),
 ):
-    farmer = get_farmer_or_404(db, farmer_id)
+    farmer = (
+        db.query(AgricultureFarmer)
+        .filter(AgricultureFarmer.id == farmer_id)
+        .first()
+    )
 
-    if farmer.status != "ACTIVE":
-        raise HTTPException(400, "Inactive farmer cannot be updated")
+    if not farmer:
+        raise HTTPException(
+            status_code=404,
+            detail="Farmer not found",
+        )
 
     update_data = data.model_dump(exclude_unset=True)
 
-    if "farming_type" in update_data:
-        farming_type = update_data["farming_type"]
+    # Do not allow changing the member or branch through this endpoint.
+    allowed_fields = {
+        "farming_type",
+        "occupation",
+        "agricultural_experience_years",
+        "village",
+        "panchayat",
+        "taluk",
+        "district",
+        "state",
+        "pincode",
+        "alternative_phone",
+        "remarks",
+        "status",
+    }
 
-        if farming_type is None or farming_type.upper() not in (
-            "OWNER", "TENANT", "BOTH"
-        ):
-            raise HTTPException(400, "Invalid farming type")
-
-        update_data["farming_type"] = farming_type.upper()
-
-    for key, value in update_data.items():
-        setattr(farmer, key, value)
+    for field, value in update_data.items():
+        if field in allowed_fields:
+            setattr(farmer, field, value)
 
     farmer.updated_by = current_user.id
 
     try:
         db.commit()
         db.refresh(farmer)
-        return farmer
-
     except Exception:
         db.rollback()
-        raise
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to update farmer",
+        )
 
+    return farmer
+
+
+# ---------------------------------------------------------
+# 6. DEACTIVATE FARMER
+# ---------------------------------------------------------
 
 @router.delete("/{farmer_id}")
 def deactivate_farmer(
     farmer_id: int,
     db: Session = Depends(get_db),
-    current_user=Depends(require_roles(*AGRICULTURE_ROLES)),
+    current_user: User = Depends(require_roles(*AGRICULTURE_ROLES)),
 ):
-    farmer = get_farmer_or_404(db, farmer_id)
+    farmer = (
+        db.query(AgricultureFarmer)
+        .filter(AgricultureFarmer.id == farmer_id)
+        .first()
+    )
+
+    if not farmer:
+        raise HTTPException(
+            status_code=404,
+            detail="Farmer not found",
+        )
 
     farmer.status = "INACTIVE"
     farmer.updated_by = current_user.id
@@ -228,31 +373,5 @@ def deactivate_farmer(
 
     return {
         "message": "Farmer deactivated successfully",
-        "farmer_code": farmer.farmer_code,
+        "farmer_id": farmer.id,
     }
-
-
-@router.get("/{farmer_id}/land")
-def get_farmer_land(
-    farmer_id: int,
-    db: Session = Depends(get_db),
-    current_user=Depends(require_roles(*AGRICULTURE_ROLES)),
-):
-    farmer = get_farmer_or_404(db, farmer_id)
-
-    lands = (
-        db.query(AgricultureLandDetail)
-        .filter(
-            AgricultureLandDetail.farmer_id == farmer.id,
-            AgricultureLandDetail.is_active.is_(True),
-        )
-        .order_by(AgricultureLandDetail.id.desc())
-        .all()
-    )
-
-    from app.schemas.agriculture.land_detail import LandResponse
-
-    return [
-        LandResponse.model_validate(land)
-        for land in lands
-    ]

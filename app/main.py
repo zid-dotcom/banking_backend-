@@ -37,9 +37,15 @@ from app.routers import (
     shares_online_flow,
     staff_applications,
     super_admin_directory,
+
 )
 from app.services.branch_cash_day_common import _business_today
 from app.services.branch_cash_day_scheduler import ensure_upcoming_sunday_holidays
+
+# Agriculture Module
+from app.routers.agriculture import farmers as agriculture_farmers
+from app.routers.agriculture import land_details as agriculture_land_details
+
 
 logger = logging.getLogger(__name__)
 
@@ -209,6 +215,11 @@ tags_metadata = [
     {"name": "Share APIs","description": "Submit, view, update, and delete share applications."},
     {"name": "Share Cash Workflow APIs","description": "Cashier receipt, Branch Accountant verification and forwarding, Branch Manager approval, and staff-owned share-purchase lists."},
     {"name": "Share Online Workflow APIs","description": "Branch Accountant and District Accountant verification and Branch Manager approval for online share purchases."},
+
+    # Agriculture Module
+
+    {"name": "Agriculture - Farmers","description": "Farmer registration, approved member lookup, farmer search and management."},
+    {"name": "Agriculture - Land Details","description": "Agricultural land registration, land records, document details and verification."},
 ]
 
 app = FastAPI(title="AFX Society ERP", openapi_tags=tags_metadata, lifespan=lifespan)
@@ -260,6 +271,9 @@ app.include_router(staff_applications.router)
 app.include_router(super_admin_directory.router)
 app.include_router(staff_activity_history.router)
 
+# Agriculture module
+app.include_router(agriculture_farmers.router)
+app.include_router(agriculture_land_details.router)
 
 @app.get("/", include_in_schema=False)
 def health():
