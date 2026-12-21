@@ -8,7 +8,6 @@ from sqlalchemy.orm import Session
 from app.models.account_application import FixedDepositAccountApplication
 from app.models.branch_cash_day import BranchCashTransaction
 from app.models.deposit_scheme import DepositScheme
-from app.models.fixed_deposit_account import FixedDepositAccount
 from app.models.fixed_deposit_application_review import (
     FixedDepositApplicationReview,
 )
@@ -19,14 +18,12 @@ from app.schemas.fixed_deposit_cash_workflow import (
     FixedDepositCashAccountantDecision,
     FixedDepositCashApplicationOut,
     FixedDepositCashierDecision,
-    FixedDepositCashManagerDecision,
 )
 from app.schemas.savings_cash_workflow import (
     SavingsCashActorOut,
     SavingsCashReviewOut,
 )
 from app.services.account_application_service import _submitter_out
-from app.services.account_number_service import generate_account_number
 from app.services.branch_cash_workflow_receipt_service import (
     record_cashier_workflow_payment,
 )
@@ -58,6 +55,30 @@ def _workflow_stage(
 ) -> str:
     if application.application_status in {"approved", "rejected"}:
         return application.application_status
+    if application.payment_method == "online":
+        if not reviews:
+            return "online_accountant_pending"
+        latest = reviews[-1]
+        if latest.stage == "online_accountant":
+            return (
+                "online_accountant_forward_manager"
+                if latest.decision == "credited"
+                else "online_accountant_pending"
+            )
+        if latest.stage == "district_forward":
+            return "district_accountant_pending"
+        if latest.stage == "district_accountant":
+            return (
+                "online_accountant_after_district"
+                if latest.decision == "credited"
+                else "district_accountant_pending"
+            )
+        if latest.stage == "branch_manager_forward":
+            return "manager_pending"
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "Fixed Deposit application has an invalid online workflow history",
+        )
     if not reviews:
         return "cashier_pending"
     latest = reviews[-1]
@@ -295,6 +316,7 @@ def _locked_pending_application(
     db: Session,
     application_code: str,
     branch_id: int,
+    payment_method: str = "cash",
 ) -> FixedDepositAccountApplication:
     application = (
         db.query(FixedDepositAccountApplication)
@@ -302,7 +324,7 @@ def _locked_pending_application(
             FixedDepositAccountApplication.application_code == application_code,
             FixedDepositAccountApplication.branch_office_id == branch_id,
             FixedDepositAccountApplication.application_status == "pending",
-            FixedDepositAccountApplication.payment_method == "cash",
+            FixedDepositAccountApplication.payment_method == payment_method,
         )
         .with_for_update()
         .first()
@@ -380,7 +402,6 @@ async def review_cash_receipt(
     )
     return await _application_out(db, application, _review_rows(db, application.id))
 
-
 async def review_cash_as_accountant(
     db: Session,
     application_code: str,
@@ -419,82 +440,4 @@ async def review_cash_as_accountant(
             note=decision.note.strip() if decision.note else None,
         ),
     )
-    return await _application_out(db, application, _review_rows(db, application.id))
-
-
-async def decide_as_manager(
-    db: Session,
-    application_code: str,
-    decision: FixedDepositCashManagerDecision,
-    manager: User,
-) -> FixedDepositCashApplicationOut:
-    branch = _branch_for_staff(db, manager, "BRANCH_MANAGER")
-    application = _locked_pending_application(db, application_code, branch.id)
-    reviews = _review_rows(db, application.id)
-    if _workflow_stage(application, reviews) != "manager_pending":
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            "Fixed Deposit application is not awaiting Branch Manager approval",
-        )
-    if decision.status == "approved":
-        existing_account = (
-            db.query(FixedDepositAccount)
-            .filter(FixedDepositAccount.application_id == application.id)
-            .first()
-        )
-        if existing_account:
-            db.rollback()
-            raise HTTPException(
-                status.HTTP_409_CONFLICT,
-                "A Fixed Deposit account already exists for this application",
-            )
-        try:
-            account_number = generate_account_number(
-                db,
-                application.branch_office_id,
-                "fixed_deposit",
-            )
-        except HTTPException:
-            db.rollback()
-            raise
-        account = FixedDepositAccount(
-            account_number=account_number,
-            application_id=application.id,
-            member_application_id=application.member_application_id,
-            scheme_id=application.scheme_id,
-            branch_office_id=application.branch_office_id,
-            principal_amount=application.deposit_amount,
-            auto_renewal_requested=application.auto_renewal_requested,
-            opened_by_user_id=manager.id,
-        )
-        db.add(account)
-        application.application_status = "approved"
-    else:
-        application.application_status = "rejected"
-    review = FixedDepositApplicationReview(
-        application_id=application.id,
-        stage="manager",
-        decision=decision.status,
-        reviewed_by_user_id=manager.id,
-        reviewed_at=datetime.utcnow(),
-        note=decision.note.strip() if decision.note else None,
-    )
-    db.add(review)
-    try:
-        db.commit()
-    except IntegrityError as exc:
-        db.rollback()
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            "Could not create the Fixed Deposit account because its number or "
-            "application is already assigned",
-        ) from exc
-    except SQLAlchemyError as exc:
-        db.rollback()
-        logger.exception("Could not save Fixed Deposit Manager decision")
-        raise HTTPException(
-            status.HTTP_500_INTERNAL_SERVER_ERROR,
-            "Could not save Fixed Deposit Manager decision",
-        ) from exc
-    db.refresh(application)
     return await _application_out(db, application, _review_rows(db, application.id))

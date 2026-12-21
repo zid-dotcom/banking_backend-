@@ -18,12 +18,15 @@ class FixedDepositApplicationReview(Base):
     __tablename__ = "fixed_deposit_application_reviews"
     __table_args__ = (
         CheckConstraint(
-            "stage IN ('cashier', 'accountant', 'manager')",
+            "stage IN ('cashier', 'accountant', 'manager', "
+            "'online_accountant', 'district_forward', 'district_accountant', "
+            "'branch_manager_forward')",
             name="ck_fixed_deposit_application_reviews_stage",
         ),
         CheckConstraint(
             "decision IN ('received', 'not_received', 'approved', "
-            "'not_approved', 'rejected')",
+            "'not_approved', 'rejected', 'credited', 'not_credited', "
+            "'forwarded_to_district', 'forwarded_to_manager')",
             name="ck_fixed_deposit_application_reviews_decision",
         ),
         Index(

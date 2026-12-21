@@ -6,7 +6,15 @@ from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.core.access import is_office_active
-from app.models.account_application import SavingsAccountApplication
+from app.models.account_application import (
+    FixedDepositAccountApplication,
+    SavingsAccountApplication,
+)
+from app.models.deposit_scheme import DepositScheme
+from app.models.fixed_deposit_account import FixedDepositAccount
+from app.models.fixed_deposit_application_review import (
+    FixedDepositApplicationReview,
+)
 from app.models.investment_enrollment import (
     InvestmentEnrollment,
     InvestmentEnrollmentReview,
@@ -28,6 +36,9 @@ from app.schemas.branch_accountant_online_transaction_report import (
 from app.services.branch_accountant_online_transaction_details import (
     build_online_transaction_entries,
 )
+from app.services.fixed_deposit_online_transaction_details import (
+    build_fixed_deposit_online_entries,
+)
 from app.services.object_storage_service import create_private_download_url
 
 
@@ -38,6 +49,7 @@ _TRANSACTION_TYPES: tuple[OnlineTransactionType, ...] = (
     "savings_opening",
     "share_purchase",
     "investment_enrollment",
+    "fixed_deposit",
 )
 
 
@@ -139,6 +151,23 @@ def _investment_reviews(
         .all()
     ):
         grouped.setdefault(review.enrollment_id, []).append(review)
+    return grouped
+
+
+def _fixed_deposit_reviews(
+    db: Session,
+    application_ids: list[int],
+) -> dict[int, list[FixedDepositApplicationReview]]:
+    if not application_ids:
+        return {}
+    grouped: dict[int, list[FixedDepositApplicationReview]] = {}
+    for review in (
+        db.query(FixedDepositApplicationReview)
+        .filter(FixedDepositApplicationReview.application_id.in_(application_ids))
+        .order_by(FixedDepositApplicationReview.id)
+        .all()
+    ):
+        grouped.setdefault(review.application_id, []).append(review)
     return grouped
 
 
@@ -300,6 +329,46 @@ async def get_online_transaction_report(
     investment_ids = [enrollment.id for enrollment, _, _ in investment_rows]
     investment_reviews = _investment_reviews(db, investment_ids)
 
+    fixed_deposit_query = db.query(
+        FixedDepositAccountApplication,
+        MemberApplication,
+        DepositScheme,
+    ).join(
+        MemberApplication,
+        MemberApplication.id == FixedDepositAccountApplication.member_application_id,
+    ).join(
+        DepositScheme,
+        DepositScheme.id == FixedDepositAccountApplication.scheme_id,
+    ).filter(
+        FixedDepositAccountApplication.branch_office_id == branch.id,
+        FixedDepositAccountApplication.payment_method == "online",
+    )
+    fixed_deposit_rows = (
+        _within_range(
+            fixed_deposit_query,
+            FixedDepositAccountApplication.created_at,
+            start,
+            end,
+        )
+        .order_by(
+            FixedDepositAccountApplication.created_at.desc(),
+            FixedDepositAccountApplication.id.desc(),
+        )
+        .all()
+    )
+    fixed_deposit_ids = [application.id for application, _, _ in fixed_deposit_rows]
+    fixed_deposit_reviews = _fixed_deposit_reviews(db, fixed_deposit_ids)
+    fixed_deposit_accounts = (
+        {
+            account.application_id: account
+            for account in db.query(FixedDepositAccount)
+            .filter(FixedDepositAccount.application_id.in_(fixed_deposit_ids))
+            .all()
+        }
+        if fixed_deposit_ids
+        else {}
+    )
+
     actors = {
         review.reviewed_by_user_id
         for reviews in savings_reviews.values()
@@ -313,6 +382,11 @@ async def get_online_transaction_report(
     actors.update(
         review.reviewed_by_user_id
         for reviews in investment_reviews.values()
+        for review in reviews
+    )
+    actors.update(
+        review.reviewed_by_user_id
+        for reviews in fixed_deposit_reviews.values()
         for review in reviews
     )
     actors.update(
@@ -338,6 +412,14 @@ async def get_online_transaction_report(
         actor_names,
         investment_rows,
         investment_reviews,
+    )
+    entries.extend(
+        build_fixed_deposit_online_entries(
+            fixed_deposit_rows,
+            fixed_deposit_reviews,
+            fixed_deposit_accounts,
+            actor_names,
+        )
     )
 
     entries.sort(

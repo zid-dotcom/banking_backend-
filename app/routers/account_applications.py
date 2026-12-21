@@ -21,11 +21,14 @@ from app.schemas.fixed_deposit_cash_workflow import (
     FixedDepositCashApplicationOut,
     FixedDepositCashierDecision,
     FixedDepositCashManagerDecision,
+    FixedDepositOnlinePaymentDecision,
 )
 from app.schemas.savings_cash_workflow import SavingsCashApplicationOut
 from app.services import (
     account_application_service,
     fixed_deposit_cash_workflow_service,
+    fixed_deposit_manager_decision_service,
+    fixed_deposit_online_workflow_service,
     savings_cash_workflow_service,
 )
 
@@ -244,11 +247,8 @@ async def decide_cash_fixed_deposit_application(
     db: Session = Depends(get_db),
     manager: User = Depends(require_roles("BRANCH_MANAGER")),
 ):
-    return await fixed_deposit_cash_workflow_service.decide_as_manager(
-        db,
-        application_code,
-        data,
-        manager,
+    return await fixed_deposit_manager_decision_service.decide_as_manager(
+        db, application_code, data, manager
     )
 
 
@@ -269,16 +269,143 @@ async def accountant_list_pending_online_savings_account_applications(
 
 @router.get(
     "/accountant/fd-account-applications/pending-online",
-    response_model=list[AccountApplicationOut],
+    response_model=list[FixedDepositCashApplicationOut],
     tags=["Branch Accountant Account Application APIs"],
 )
 async def accountant_list_pending_online_fixed_deposit_account_applications(
     db: Session = Depends(get_db),
     accountant: User = Depends(require_roles("BRANCH_ACCOUNTANT")),
 ):
-    return await account_application_service.list_online_pending_fixed_deposit_account_applications(
+    return await fixed_deposit_online_workflow_service.list_accountant_pending_online(
+        db, accountant
+    )
+
+
+@router.patch(
+    "/accountant/fd-account-applications/{application_code}/online-payment",
+    response_model=FixedDepositCashApplicationOut,
+    tags=["Branch Accountant Account Application APIs"],
+    summary="Verify an online Fixed Deposit payment",
+)
+async def review_online_fixed_deposit_payment_as_accountant(
+    application_code: str,
+    data: FixedDepositOnlinePaymentDecision,
+    db: Session = Depends(get_db),
+    accountant: User = Depends(require_roles("BRANCH_ACCOUNTANT")),
+):
+    return await fixed_deposit_online_workflow_service.review_online_as_accountant(
+        db,
+        application_code,
+        data,
+        accountant,
+    )
+
+
+@router.patch(
+    "/accountant/fd-account-applications/{application_code}/forward-to-district",
+    response_model=FixedDepositCashApplicationOut,
+    tags=["Branch Accountant Account Application APIs"],
+    summary="Forward an online Fixed Deposit payment for District verification",
+)
+async def forward_online_fixed_deposit_to_district(
+    application_code: str,
+    db: Session = Depends(get_db),
+    accountant: User = Depends(require_roles("BRANCH_ACCOUNTANT")),
+):
+    return await fixed_deposit_online_workflow_service.forward_online_to_district(
+        db,
+        application_code,
+        accountant,
+    )
+
+
+@router.get(
+    "/district-accountant/fd-account-applications/pending-online",
+    response_model=list[FixedDepositCashApplicationOut],
+    tags=["District Accountant Account Application APIs"],
+    summary="List online Fixed Deposit payments awaiting District verification",
+)
+async def district_list_pending_online_fixed_deposit_applications(
+    db: Session = Depends(get_db),
+    accountant: User = Depends(require_roles("DISTRICT_ACCOUNTANT")),
+):
+    return await fixed_deposit_online_workflow_service.list_district_pending_online(
         db,
         accountant,
+    )
+
+
+@router.patch(
+    "/district-accountant/fd-account-applications/{application_code}/online-payment",
+    response_model=FixedDepositCashApplicationOut,
+    tags=["District Accountant Account Application APIs"],
+    summary="Verify an online Fixed Deposit payment",
+)
+async def review_online_fixed_deposit_payment_as_district_accountant(
+    application_code: str,
+    data: FixedDepositOnlinePaymentDecision,
+    db: Session = Depends(get_db),
+    accountant: User = Depends(require_roles("DISTRICT_ACCOUNTANT")),
+):
+    return await fixed_deposit_online_workflow_service.review_online_as_district_accountant(
+        db,
+        application_code,
+        data,
+        accountant,
+    )
+
+
+@router.patch(
+    "/accountant/fd-account-applications/{application_code}/forward-to-manager",
+    response_model=FixedDepositCashApplicationOut,
+    tags=["Branch Accountant Account Application APIs"],
+    summary="Forward a credited online Fixed Deposit payment to the Manager",
+)
+async def forward_online_fixed_deposit_to_manager(
+    application_code: str,
+    db: Session = Depends(get_db),
+    accountant: User = Depends(require_roles("BRANCH_ACCOUNTANT")),
+):
+    return await fixed_deposit_online_workflow_service.forward_online_to_manager(
+        db,
+        application_code,
+        accountant,
+    )
+
+
+@router.get(
+    "/branch-manager/fd-account-applications/pending-online-approval",
+    response_model=list[FixedDepositCashApplicationOut],
+    tags=["Branch Manager Account Application APIs"],
+    summary="List online Fixed Deposit applications awaiting Manager approval",
+)
+async def manager_list_pending_online_fixed_deposit_applications(
+    db: Session = Depends(get_db),
+    manager: User = Depends(require_roles("BRANCH_MANAGER")),
+):
+    return await fixed_deposit_online_workflow_service.list_manager_pending_online(
+        db,
+        manager,
+    )
+
+
+@router.patch(
+    "/branch-manager/fd-account-applications/{application_code}/online-decision",
+    response_model=FixedDepositCashApplicationOut,
+    tags=["Branch Manager Account Application APIs"],
+    summary="Approve or reject an Accountant-forwarded online Fixed Deposit",
+)
+async def decide_online_fixed_deposit_application(
+    application_code: str,
+    data: FixedDepositCashManagerDecision,
+    db: Session = Depends(get_db),
+    manager: User = Depends(require_roles("BRANCH_MANAGER")),
+):
+    return await fixed_deposit_online_workflow_service.decide_online_as_manager(
+        db,
+        application_code,
+        data,
+        manager,
     )
 
 

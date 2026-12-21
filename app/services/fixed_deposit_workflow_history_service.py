@@ -4,6 +4,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.core.access import is_office_active
 from app.models.account_application import FixedDepositAccountApplication
 from app.models.deposit_scheme import DepositScheme
 from app.models.fixed_deposit_account import FixedDepositAccount
@@ -12,6 +13,7 @@ from app.models.fixed_deposit_application_review import (
 )
 from app.models.member_application import MemberApplication
 from app.models.office import Office
+from app.models.role import Role
 from app.models.user import User
 from app.schemas.savings_cash_workflow import (
     CashWorkflowApplicationType,
@@ -25,6 +27,7 @@ from app.services.fixed_deposit_cash_workflow_service import (
 from app.services.staff_workflow_history_service import (
     history_date_bounds,
     list_branch_cash_workflow_history,
+    list_district_cash_workflow_history,
 )
 from app.services.savings_cash_workflow_service import _branch_for_staff
 
@@ -41,6 +44,24 @@ def _payment_status(
 ) -> str:
     if application.application_status == "rejected":
         return "rejected"
+    if application.payment_method == "online":
+        manager_review = next(
+            (review for review in reversed(reviews) if review.stage == "manager"),
+            None,
+        )
+        if manager_review:
+            return manager_review.decision
+        latest_payment_review = next(
+            (
+                review
+                for review in reversed(reviews)
+                if review.stage in {"online_accountant", "district_accountant"}
+            ),
+            None,
+        )
+        if latest_payment_review:
+            return latest_payment_review.decision
+        return "online_payment_pending"
     for review in reversed(reviews):
         if review.stage == "cashier":
             return (
@@ -67,15 +88,40 @@ def list_fixed_deposit_workflow_history(
     from_date: date | None,
     to_date: date | None,
     all_dates: bool,
+    branch_code: str | None = None,
 ) -> list[CashWorkflowHistoryOut]:
-    branch = _branch_for_staff(db, user, role_code)
-    stage_by_role = {
-        "CASHIER": "cashier",
-        "BRANCH_ACCOUNTANT": "accountant",
-        "BRANCH_MANAGER": "manager",
-    }
-    stage = stage_by_role.get(role_code)
-    if stage is None:
+    if role_code == "DISTRICT_ACCOUNTANT":
+        role = db.get(Role, user.role_id)
+        district = db.get(Office, user.office_id)
+        if (
+            not role
+            or role.code != role_code
+            or not district
+            or district.office_type != "district"
+            or not is_office_active(db, district.id)
+        ):
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                "District Accountant must be assigned to a district office",
+            )
+        branch = None
+        stage_names = {"district_accountant"}
+    elif role_code == "BRANCH_ACCOUNTANT":
+        branch = _branch_for_staff(db, user, role_code)
+        district = None
+        stage_names = {
+            "accountant",
+            "online_accountant",
+            "district_forward",
+            "branch_manager_forward",
+        }
+    elif role_code in {"CASHIER", "BRANCH_MANAGER"}:
+        branch = _branch_for_staff(db, user, role_code)
+        district = None
+        stage_names = {
+            "cashier" if role_code == "CASHIER" else "manager",
+        }
+    else:
         raise HTTPException(
             status.HTTP_403_FORBIDDEN,
             f"Role {role_code} cannot access Fixed Deposit workflow history",
@@ -92,12 +138,30 @@ def list_fixed_deposit_workflow_history(
             == FixedDepositApplicationReview.application_id,
         )
         .filter(
-            FixedDepositAccountApplication.branch_office_id == branch.id,
-            FixedDepositAccountApplication.payment_method == "cash",
             FixedDepositApplicationReview.reviewed_by_user_id == user.id,
-            FixedDepositApplicationReview.stage == stage,
+            FixedDepositApplicationReview.stage.in_(stage_names),
         )
     )
+    if branch is not None:
+        activity_query = activity_query.filter(
+            FixedDepositAccountApplication.branch_office_id == branch.id
+        )
+    if district is not None:
+        activity_query = (
+            activity_query
+            .join(
+                Office,
+                Office.id == FixedDepositAccountApplication.branch_office_id,
+            )
+            .filter(
+                Office.district_id == district.id,
+                Office.office_type == "branch",
+            )
+        )
+        if branch_code is not None:
+            activity_query = activity_query.filter(
+                func.upper(Office.code) == branch_code.strip().upper()
+            )
     if start_at is not None:
         activity_query = activity_query.filter(
             FixedDepositApplicationReview.reviewed_at >= start_at
@@ -228,6 +292,46 @@ def list_branch_cash_workflow_history_with_fixed_deposits(
                 from_date,
                 to_date,
                 all_dates,
+            )
+        )
+    history.sort(key=lambda item: item.activity_at, reverse=True)
+    return history[offset : offset + limit]
+
+
+def list_district_workflow_history_with_fixed_deposits(
+    db: Session,
+    user: User,
+    limit: int,
+    offset: int,
+    from_date: date | None,
+    to_date: date | None,
+    branch_code: str | None,
+    all_dates: bool,
+    application_type: CashWorkflowApplicationType | None,
+) -> list[CashWorkflowHistoryOut]:
+    candidate_count = limit + offset
+    history = list_district_cash_workflow_history(
+        db,
+        user,
+        candidate_count,
+        0,
+        from_date,
+        to_date,
+        branch_code,
+        all_dates,
+        application_type=application_type,
+    )
+    if application_type in (None, "fixed_deposit"):
+        history.extend(
+            list_fixed_deposit_workflow_history(
+                db,
+                user,
+                "DISTRICT_ACCOUNTANT",
+                candidate_count,
+                from_date,
+                to_date,
+                all_dates,
+                branch_code=branch_code,
             )
         )
     history.sort(key=lambda item: item.activity_at, reverse=True)

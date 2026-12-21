@@ -20,6 +20,7 @@ DistrictWorkflowApplicationType = Literal[
     "savings",
     "shares",
     "investment",
+    "fixed_deposit",
 ]
 
 

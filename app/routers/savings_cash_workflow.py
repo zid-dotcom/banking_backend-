@@ -404,7 +404,7 @@ def list_district_accountant_workflow_history(
     db: Session = Depends(get_db),
     accountant: User = Depends(require_roles("DISTRICT_ACCOUNTANT")),
 ):
-    return staff_workflow_history_service.list_district_cash_workflow_history(
+    return fixed_deposit_workflow_history_service.list_district_workflow_history_with_fixed_deposits(
         db,
         accountant,
         limit,

@@ -53,7 +53,9 @@ router = APIRouter()
     response_model=BranchAccountantOnlineTransactionReportOut,
     response_model_exclude_none=True,
     tags=["Branch Accountant Online Transaction Report APIs"],
-    summary="Report online member, Savings, share, and investment payments by date",
+    summary=(
+        "Report online member, Savings, share, investment, and Fixed Deposit payments by date"
+    ),
     description=(
         "Date filters apply to the transaction submission date in Asia/Kolkata. "
         "Set all_dates=true to include all history; detailed rows remain paginated "
@@ -91,7 +93,9 @@ async def get_branch_accountant_online_transaction_report(
     response_model=BranchAccountantOnlineTransactionReportOut,
     response_model_exclude_none=True,
     tags=["Branch Manager Online Transaction Report APIs"],
-    summary="Report online member, Savings, share, and investment payments by date",
+    summary=(
+        "Report online member, Savings, share, investment, and Fixed Deposit payments by date"
+    ),
     description=(
         "Date filters apply to the transaction submission date in Asia/Kolkata. "
         "Set all_dates=true to include all history; detailed rows remain paginated "

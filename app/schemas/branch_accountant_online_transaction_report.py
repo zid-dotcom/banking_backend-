@@ -10,6 +10,7 @@ OnlineTransactionType = Literal[
     "savings_opening",
     "share_purchase",
     "investment_enrollment",
+    "fixed_deposit",
 ]
 OnlineCreditStatus = Literal["pending", "credited", "not_credited"]
 OnlineManagerDecision = Literal["pending", "approved", "rejected"]
@@ -44,6 +45,7 @@ class BranchAccountantOnlineTransactionOut(BaseModel):
     payment_proof_url: str | None = None
     scheme_code: str | None = None
     scheme_name: str | None = None
+    account_number: str | None = None
     membership_fee: Decimal | None = None
     registration_share_amount: Decimal | None = None
     share_number: str | None = None

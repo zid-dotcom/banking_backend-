@@ -12,6 +12,10 @@ class FixedDepositCashApplicationOut(AccountApplicationOut):
         "cashier_pending",
         "accountant_pending",
         "manager_pending",
+        "online_accountant_pending",
+        "online_accountant_forward_manager",
+        "district_accountant_pending",
+        "online_accountant_after_district",
         "approved",
         "rejected",
     ]
@@ -50,4 +54,15 @@ class FixedDepositCashManagerDecision(BaseModel):
     def require_note_when_rejected(self) -> Self:
         if self.status == "rejected" and not (self.note and self.note.strip()):
             raise ValueError("A note is required when rejecting the FD application")
+        return self
+
+
+class FixedDepositOnlinePaymentDecision(BaseModel):
+    status: Literal["credited", "not_credited"]
+    note: str | None = Field(default=None, max_length=1000)
+
+    @model_validator(mode="after")
+    def require_note_when_not_credited(self) -> Self:
+        if self.status == "not_credited" and not (self.note and self.note.strip()):
+            raise ValueError("A note is required when online payment is not credited")
         return self
