@@ -66,7 +66,7 @@ async def submit_accountant_branch_bank_outflow(
     db: Session = Depends(get_db),
     accountant: User = Depends(require_roles("BRANCH_ACCOUNTANT")),
 ):
-    return branch_bank_outflow_service.submit_branch_bank_outflow(
+    return await branch_bank_outflow_service.submit_branch_bank_outflow(
         db,
         accountant,
         data,
