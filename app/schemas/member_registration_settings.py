@@ -13,3 +13,9 @@ class MemberRegistrationSettingsOut(BaseModel):
     initial_share_count: int
     initial_share_total: Decimal
     total_due: Decimal
+
+
+class MemberRegistrationBankDetailsOut(BaseModel):
+    account_number: str
+    ifsc_code: str
+    bank_name: str

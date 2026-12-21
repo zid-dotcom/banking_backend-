@@ -2,7 +2,13 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal, Self
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    computed_field,
+    field_validator,
+    model_validator,
+)
 
 
 class BranchBankCreditCreate(BaseModel):
@@ -48,6 +54,19 @@ class BranchBankOutflowCreate(BaseModel):
         return self
 
 
+class BranchBankOutflowDecision(BaseModel):
+    decision: Literal["approved", "rejected"]
+    note: str | None = Field(default=None, max_length=1000)
+
+    @model_validator(mode="after")
+    def normalize_decision_note(self) -> Self:
+        if self.note is not None:
+            self.note = self.note.strip() or None
+        if self.decision == "rejected" and not self.note:
+            raise ValueError("A note is required when rejecting an outflow")
+        return self
+
+
 class BranchBankCreditOut(BaseModel):
     id: int
     amount: Decimal
@@ -72,15 +91,24 @@ class BranchBankTransactionOut(BaseModel):
     note: str | None = None
 
 
+class BranchBankOutflowAuditEntry(BaseModel):
+    action: Literal["submitted", "approved", "rejected"]
+    actor_user_id: int
+    actor_name: str
+    occurred_at: datetime
+    note: str | None = None
+
+
 class BranchBankOutflowOut(BaseModel):
     id: int
-    bank_transaction_id: int
+    bank_transaction_id: int | None = None
     transaction_type: Literal[
         "head_office_transfer",
         "staff_salary",
         "other_expense",
     ]
     amount: Decimal
+    status: Literal["pending", "approved", "rejected"]
     destination_account_number: str | None = None
     utr_number: str | None = None
     payee_name: str | None = None
@@ -89,7 +117,66 @@ class BranchBankOutflowOut(BaseModel):
     submitted_by_user_id: int
     submitted_by_name: str
     submitted_at: datetime
-    bank_balance_after: Decimal
+    reviewed_by_user_id: int | None = None
+    reviewed_by_name: str | None = None
+    reviewed_at: datetime | None = None
+    review_note: str | None = None
+    bank_balance_after: Decimal | None = None
+    payment_proof_endpoint: str | None = Field(
+        default=None,
+        description=(
+            "Authenticated endpoint that returns a short-lived URL for the private "
+            "payment proof."
+        ),
+    )
+
+    @computed_field
+    @property
+    def workflow_audit(self) -> list[BranchBankOutflowAuditEntry]:
+        audit = [
+            BranchBankOutflowAuditEntry(
+                action="submitted",
+                actor_user_id=self.submitted_by_user_id,
+                actor_name=self.submitted_by_name,
+                occurred_at=self.submitted_at,
+                note=self.description,
+            )
+        ]
+        action = (
+            "approved"
+            if self.status == "approved"
+            else "rejected"
+            if self.status == "rejected"
+            else None
+        )
+        if (
+            action is not None
+            and self.reviewed_by_user_id is not None
+            and self.reviewed_by_name is not None
+            and self.reviewed_at is not None
+        ):
+            audit.append(
+                BranchBankOutflowAuditEntry(
+                    action=action,
+                    actor_user_id=self.reviewed_by_user_id,
+                    actor_name=self.reviewed_by_name,
+                    occurred_at=self.reviewed_at,
+                    note=self.review_note,
+                )
+            )
+        return audit
+
+
+class BranchBankOutflowListOut(BaseModel):
+    items: list[BranchBankOutflowOut]
+    total: int
+    limit: int
+    offset: int
+
+
+class BranchBankOutflowPaymentProofOut(BaseModel):
+    payment_proof_url: str
+    expires_in_seconds: int
 
 
 class BranchBankBalanceOut(BaseModel):
@@ -102,3 +189,5 @@ class BranchBankBalanceOut(BaseModel):
     credits: list[BranchBankCreditOut]
     total_transactions: int = 0
     transactions: list[BranchBankTransactionOut] = Field(default_factory=list)
+    total_bank_outflows: int = 0
+    bank_outflows: list[BranchBankOutflowOut] = Field(default_factory=list)

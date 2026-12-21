@@ -124,7 +124,8 @@ class AccountNumberCounter(Base):
             name="uq_account_number_counters_product_branch",
         ),
         CheckConstraint(
-            "product_type IN ('savings', 'fixed_deposit', 'recurring_deposit')",
+            "product_type IN ('savings', 'fixed_deposit', 'recurring_deposit', "
+            "'investment')",
             name="ck_account_number_counters_product_type",
         ),
         CheckConstraint(

@@ -42,6 +42,7 @@ class InvestmentEnrollmentPaymentOut(BaseModel):
 
 class InvestmentEnrollmentOut(BaseModel):
     application_code: str
+    account_number: str | None = None
     member_code: str
     member_name: str
     scheme_code: str

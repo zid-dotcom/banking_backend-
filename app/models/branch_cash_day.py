@@ -75,7 +75,7 @@ class BranchCashTransaction(Base):
             "transaction_type IN ('deposit', 'withdrawal', 'investment_payment', "
             "'investment_enrollment_payment', "
             "'member_registration_payment', 'share_purchase_payment', "
-            "'savings_opening_payment')",
+            "'savings_opening_payment', 'fixed_deposit_payment')",
             name="ck_branch_cash_transactions_type",
         ),
         CheckConstraint(
@@ -84,24 +84,34 @@ class BranchCashTransaction(Base):
             "AND investment_enrollment_id IS NOT NULL "
             "AND savings_account_id IS NULL "
             "AND member_application_id IS NULL AND share_id IS NULL "
-            "AND savings_application_id IS NULL) OR "
+            "AND savings_application_id IS NULL "
+            "AND fixed_deposit_application_id IS NULL) OR "
             "(transaction_type IN ('deposit', 'withdrawal') "
             "AND savings_account_id IS NOT NULL "
             "AND investment_enrollment_id IS NULL "
             "AND member_application_id IS NULL AND share_id IS NULL "
-            "AND savings_application_id IS NULL) OR "
+            "AND savings_application_id IS NULL "
+            "AND fixed_deposit_application_id IS NULL) OR "
             "(transaction_type = 'member_registration_payment' "
             "AND member_application_id IS NOT NULL "
             "AND investment_enrollment_id IS NULL AND savings_account_id IS NULL "
-            "AND share_id IS NULL AND savings_application_id IS NULL) OR "
+            "AND share_id IS NULL AND savings_application_id IS NULL "
+            "AND fixed_deposit_application_id IS NULL) OR "
             "(transaction_type = 'share_purchase_payment' "
             "AND share_id IS NOT NULL "
             "AND investment_enrollment_id IS NULL AND savings_account_id IS NULL "
-            "AND member_application_id IS NULL AND savings_application_id IS NULL) OR "
+            "AND member_application_id IS NULL AND savings_application_id IS NULL "
+            "AND fixed_deposit_application_id IS NULL) OR "
             "(transaction_type = 'savings_opening_payment' "
             "AND savings_application_id IS NOT NULL "
             "AND investment_enrollment_id IS NULL AND savings_account_id IS NULL "
-            "AND member_application_id IS NULL AND share_id IS NULL)",
+            "AND member_application_id IS NULL AND share_id IS NULL "
+            "AND fixed_deposit_application_id IS NULL) OR "
+            "(transaction_type = 'fixed_deposit_payment' "
+            "AND fixed_deposit_application_id IS NOT NULL "
+            "AND investment_enrollment_id IS NULL AND savings_account_id IS NULL "
+            "AND member_application_id IS NULL AND share_id IS NULL "
+            "AND savings_application_id IS NULL)",
             name="ck_branch_cash_transactions_target",
         ),
         CheckConstraint(
@@ -139,6 +149,13 @@ class BranchCashTransaction(Base):
             sqlite_where=text("savings_application_id IS NOT NULL"),
             postgresql_where=text("savings_application_id IS NOT NULL"),
         ),
+        Index(
+            "uq_branch_cash_transactions_fixed_deposit_application",
+            "fixed_deposit_application_id",
+            unique=True,
+            sqlite_where=text("fixed_deposit_application_id IS NOT NULL"),
+            postgresql_where=text("fixed_deposit_application_id IS NOT NULL"),
+        ),
     )
 
     id = Column(Integer, primary_key=True)
@@ -163,6 +180,11 @@ class BranchCashTransaction(Base):
     savings_application_id = Column(
         Integer,
         ForeignKey("savings_account_applications.id"),
+        nullable=True,
+    )
+    fixed_deposit_application_id = Column(
+        Integer,
+        ForeignKey("fixed_deposit_account_applications.id"),
         nullable=True,
     )
     transaction_type = Column(String(40), nullable=False)

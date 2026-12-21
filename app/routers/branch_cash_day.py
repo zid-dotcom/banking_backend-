@@ -292,6 +292,8 @@ def get_accountant_today_branch_cash_day(
     summary="Summarize today's cash and credited online receipts",
     description=(
         "Returns summary totals and paginated Super Admin credits and bank outflows. "
+        "Outflow totals include approved workflows; pending requests are reported "
+        "separately and do not affect the bank balance. "
         "With no date filters, summarizes today. Provide both from_date and to_date "
         "for a range, or set all_dates=true for all history."
     ),
@@ -324,7 +326,8 @@ async def get_accountant_branch_cash_day_summary(
     summary="View branch cash days and receipt totals for a date range",
     description=(
         "Set all_dates=true to include all history. Cash days, bank movements, and "
-        "bank outflows are paginated; summary totals cover the full selected range."
+        "bank outflows are paginated; approved outflow totals and pending request "
+        "totals cover the full selected range."
     ),
 )
 def get_accountant_branch_cash_report(
@@ -732,7 +735,8 @@ def list_manager_branch_cash_days(
     summary="View all cash days and receipt totals for a date range",
     description=(
         "Set all_dates=true to include all history. Cash days, bank movements, and "
-        "bank outflows are paginated; summary totals cover the full selected range."
+        "bank outflows are paginated; approved outflow totals and pending request "
+        "totals cover the full selected range."
     ),
 )
 def get_manager_branch_cash_report(
@@ -766,6 +770,8 @@ def get_manager_branch_cash_report(
     summary="Summarize today's cash and credited online receipts",
     description=(
         "Returns summary totals and paginated Super Admin credits and bank outflows. "
+        "Outflow totals include approved workflows; pending requests are reported "
+        "separately and do not affect the bank balance. "
         "With no date filters, summarizes today. Provide both from_date and to_date "
         "for a range, or set all_dates=true for all history."
     ),

@@ -5,12 +5,13 @@ from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, status
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.core.access import is_office_active
 from app.models.branch_bank_balance import (
     BranchBankAccount,
     BranchBankCredit,
+    BranchBankOutflow,
     BranchBankTransaction,
 )
 from app.models.office import Office
@@ -20,6 +21,7 @@ from app.schemas.branch_bank_balance import (
     BranchBankBalanceOut,
     BranchBankCreditCreate,
     BranchBankCreditOut,
+    BranchBankOutflowOut,
     BranchBankTransactionOut,
 )
 
@@ -73,6 +75,62 @@ def _balance_out(
     limit: int,
     offset: int,
 ) -> BranchBankBalanceOut:
+    submitter = aliased(User)
+    reviewer = aliased(User)
+    outflows_query = (
+        db.query(
+            BranchBankOutflow,
+            BranchBankTransaction.balance_after,
+            submitter.full_name,
+            reviewer.full_name,
+        )
+        .outerjoin(
+            BranchBankTransaction,
+            BranchBankTransaction.id == BranchBankOutflow.bank_transaction_id,
+        )
+        .join(submitter, submitter.id == BranchBankOutflow.submitted_by_user_id)
+        .outerjoin(reviewer, reviewer.id == BranchBankOutflow.reviewed_by_user_id)
+        .filter(BranchBankOutflow.branch_office_id == branch.id)
+    )
+    total_bank_outflows = outflows_query.count()
+    outflow_rows = (
+        outflows_query.order_by(
+            BranchBankOutflow.business_date.desc(),
+            BranchBankOutflow.submitted_at.desc(),
+            BranchBankOutflow.id.desc(),
+        )
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+    bank_outflows = [
+        BranchBankOutflowOut(
+            id=outflow.id,
+            bank_transaction_id=outflow.bank_transaction_id,
+            transaction_type=outflow.transaction_type,
+            amount=outflow.amount,
+            status=outflow.status,
+            destination_account_number=outflow.destination_account_number,
+            utr_number=outflow.utr_number,
+            payee_name=outflow.payee_name,
+            description=outflow.description,
+            business_date=outflow.business_date,
+            submitted_by_user_id=outflow.submitted_by_user_id,
+            submitted_by_name=submitted_by_name,
+            submitted_at=outflow.submitted_at,
+            reviewed_by_user_id=outflow.reviewed_by_user_id,
+            reviewed_by_name=reviewed_by_name,
+            reviewed_at=outflow.reviewed_at,
+            review_note=outflow.review_note,
+            bank_balance_after=balance_after,
+            payment_proof_endpoint=(
+                f"/branch-bank-balance/outflows/{outflow.id}/payment-proof"
+                if outflow.payment_proof_key is not None
+                else None
+            ),
+        )
+        for outflow, balance_after, submitted_by_name, reviewed_by_name in outflow_rows
+    ]
     account = (
         db.query(BranchBankAccount)
         .filter(BranchBankAccount.branch_office_id == branch.id)
@@ -89,6 +147,8 @@ def _balance_out(
             credits=[],
             total_transactions=0,
             transactions=[],
+            total_bank_outflows=total_bank_outflows,
+            bank_outflows=bank_outflows,
         )
 
     credits_query = (
@@ -157,6 +217,8 @@ def _balance_out(
             )
             for transaction, actor_name in transaction_rows
         ],
+        total_bank_outflows=total_bank_outflows,
+        bank_outflows=bank_outflows,
     )
 
 

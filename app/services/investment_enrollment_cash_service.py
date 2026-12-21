@@ -3,7 +3,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from fastapi import HTTPException, status
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.models.investment_enrollment import (
@@ -18,6 +18,7 @@ from app.schemas.investment_enrollment import (
     InvestmentEnrollmentManagerDecision,
     InvestmentEnrollmentOut,
 )
+from app.services.account_number_service import generate_account_number
 from app.services.branch_cash_workflow_receipt_service import record_cashier_workflow_payment
 from app.services.cost_centre_service import lock_cost_centre_for_branch
 from app.services.investment_enrollment_shared_service import (
@@ -217,6 +218,21 @@ def decide_as_manager(
                     status.HTTP_409_CONFLICT,
                     "Branch Accountant approval is required before manager approval",
                 )
+        if enrollment.account_number is not None:
+            db.rollback()
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "An investment account number already exists for this enrollment",
+            )
+        try:
+            enrollment.account_number = generate_account_number(
+                db,
+                enrollment.branch_office_id,
+                "investment",
+            )
+        except HTTPException:
+            db.rollback()
+            raise
         enrollment.application_status = "approved"
 
     db.add(
@@ -231,6 +247,13 @@ def decide_as_manager(
     )
     try:
         db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Investment manager decision conflicts with existing account data; "
+            "no changes were saved",
+        ) from exc
     except SQLAlchemyError as exc:
         db.rollback()
         logger.exception("Could not save investment enrollment manager decision")

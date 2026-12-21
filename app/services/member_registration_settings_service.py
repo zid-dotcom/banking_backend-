@@ -6,7 +6,10 @@ from sqlalchemy.orm import Session
 
 from app.models.member_registration_settings import MemberRegistrationSettings
 from app.models.user import User
-from app.schemas.member_registration_settings import MemberRegistrationSettingsOut
+from app.schemas.member_registration_settings import (
+    MemberRegistrationBankDetailsOut,
+    MemberRegistrationSettingsOut,
+)
 from app.services.object_storage_service import upload_image
 from app.services.registration_share_service import (
     INITIAL_REGISTRATION_SHARE_COUNT,
@@ -59,6 +62,27 @@ def get_member_registration_settings(db: Session) -> MemberRegistrationSettingsO
             "Member registration settings have not been configured",
         )
     return _to_out(db, settings)
+
+
+def get_member_registration_bank_details(
+    db: Session,
+) -> MemberRegistrationBankDetailsOut:
+    settings = db.get(MemberRegistrationSettings, 1)
+    if (
+        not settings
+        or not settings.account_number
+        or not settings.ifsc_code
+        or not settings.bank_name
+    ):
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            "Super Admin has not configured member-registration bank details",
+        )
+    return MemberRegistrationBankDetailsOut(
+        account_number=settings.account_number,
+        ifsc_code=settings.ifsc_code,
+        bank_name=settings.bank_name,
+    )
 
 
 async def update_member_registration_settings(

@@ -208,6 +208,7 @@ def submit_cashier_savings_transaction(
     if data.transaction_type == "withdrawal":
         (
             investment_collections,
+            fixed_deposit_payments,
             savings_deposits,
             savings_withdrawals,
             member_registration_payments,
@@ -216,6 +217,7 @@ def submit_cashier_savings_transaction(
         cash_available = (
             _accepted_opening_total(db, cash_day)
             + investment_collections
+            + fixed_deposit_payments
             + savings_deposits
             + member_registration_payments
             + share_purchase_payments

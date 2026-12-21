@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 from fastapi import HTTPException, status
 from sqlalchemy import and_, func, or_
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.core.access import is_office_active
 from app.models.branch_cash_day import (
@@ -16,10 +16,15 @@ from app.models.branch_cash_day import (
 )
 from app.models.branch_bank_balance import (
     BranchBankAccount,
+    BranchBankOutflow,
     BranchBankTransaction,
     BranchCashDayAdditionalOpening,
 )
-from app.models.account_application import SavingsAccountApplication
+from app.models.account_application import (
+    FixedDepositAccountApplication,
+    SavingsAccountApplication,
+)
+from app.models.deposit_scheme import DepositScheme
 from app.models.investment_enrollment import InvestmentEnrollment
 from app.models.investment_scheme import InvestmentScheme
 from app.models.member_application import MemberApplication
@@ -37,7 +42,10 @@ from app.schemas.branch_cash_day import (
     BranchCashTransactionOut,
     BranchCashTransactionTypeSummaryOut,
 )
-from app.schemas.branch_bank_balance import BranchBankTransactionOut
+from app.schemas.branch_bank_balance import (
+    BranchBankOutflowOut,
+    BranchBankTransactionOut,
+)
 
 logger = logging.getLogger(__name__)
 _BUSINESS_TIMEZONE = ZoneInfo("Asia/Kolkata")
@@ -109,8 +117,9 @@ def _transactions(db: Session, cash_day_id: int) -> list[BranchCashTransaction]:
 def _verified_totals(
     db: Session,
     cash_day_id: int,
-) -> tuple[Decimal, Decimal, Decimal, Decimal, Decimal]:
+) -> tuple[Decimal, Decimal, Decimal, Decimal, Decimal, Decimal]:
     investment_collections = _MONEY_ZERO
+    fixed_deposit_payments = _MONEY_ZERO
     savings_deposits = _MONEY_ZERO
     savings_withdrawals = _MONEY_ZERO
     member_registration_payments = _MONEY_ZERO
@@ -123,6 +132,8 @@ def _verified_totals(
             "investment_enrollment_payment",
         }:
             investment_collections += transaction.amount
+        elif transaction.transaction_type == "fixed_deposit_payment":
+            fixed_deposit_payments += transaction.amount
         elif transaction.transaction_type in {"deposit", "savings_opening_payment"}:
             savings_deposits += transaction.amount
         elif transaction.transaction_type == "withdrawal":
@@ -133,6 +144,7 @@ def _verified_totals(
             share_purchase_payments += transaction.amount
     return (
         investment_collections,
+        fixed_deposit_payments,
         savings_deposits,
         savings_withdrawals,
         member_registration_payments,
@@ -474,6 +486,7 @@ def _transaction_type_summaries(
         "savings_opening_payment",
         "investment_enrollment_payment",
         "investment_payment",
+        "fixed_deposit_payment",
         "deposit",
         "withdrawal",
     )
@@ -524,6 +537,7 @@ def _transaction_out(
     transaction: BranchCashTransaction,
 ) -> BranchCashTransactionOut:
     application_code = None
+    fixed_deposit_application_code = None
     registration_application_code = None
     savings_application_code = None
     share_number = None
@@ -551,6 +565,26 @@ def _transaction_out(
                 "Cash transaction references incomplete investment details",
             )
         application_code = enrollment.application_code
+        scheme_code = scheme.code
+        scheme_name = scheme.name
+    elif transaction.transaction_type == "fixed_deposit_payment":
+        application = db.get(
+            FixedDepositAccountApplication,
+            transaction.fixed_deposit_application_id,
+        )
+        if not application:
+            raise HTTPException(
+                status.HTTP_500_INTERNAL_SERVER_ERROR,
+                "Cash transaction references a missing fixed-deposit application",
+            )
+        member = db.get(MemberApplication, application.member_application_id)
+        scheme = db.get(DepositScheme, application.scheme_id)
+        if not member or not member.member_code or not scheme:
+            raise HTTPException(
+                status.HTTP_500_INTERNAL_SERVER_ERROR,
+                "Fixed-deposit cash transaction has incomplete member or scheme details",
+            )
+        fixed_deposit_application_code = application.application_code
         scheme_code = scheme.code
         scheme_name = scheme.name
     elif transaction.transaction_type in {"deposit", "withdrawal"}:
@@ -616,6 +650,7 @@ def _transaction_out(
         id=transaction.id,
         transaction_code=transaction.transaction_code,
         investment_application_code=application_code,
+        fixed_deposit_application_code=fixed_deposit_application_code,
         member_registration_application_code=registration_application_code,
         share_number=share_number,
         savings_application_code=savings_application_code,
@@ -640,6 +675,62 @@ def _transaction_out(
     )
 
 
+def _bank_outflows_for_cash_day(
+    db: Session,
+    cash_day: BranchCashDay,
+) -> list[BranchBankOutflowOut]:
+    submitter = aliased(User)
+    reviewer = aliased(User)
+    rows = (
+        db.query(
+            BranchBankOutflow,
+            BranchBankTransaction.balance_after,
+            submitter.full_name,
+            reviewer.full_name,
+        )
+        .outerjoin(
+            BranchBankTransaction,
+            BranchBankTransaction.id == BranchBankOutflow.bank_transaction_id,
+        )
+        .join(submitter, submitter.id == BranchBankOutflow.submitted_by_user_id)
+        .outerjoin(reviewer, reviewer.id == BranchBankOutflow.reviewed_by_user_id)
+        .filter(
+            BranchBankOutflow.branch_office_id == cash_day.branch_office_id,
+            BranchBankOutflow.business_date == cash_day.business_date,
+        )
+        .order_by(BranchBankOutflow.submitted_at, BranchBankOutflow.id)
+        .all()
+    )
+    return [
+        BranchBankOutflowOut(
+            id=outflow.id,
+            bank_transaction_id=outflow.bank_transaction_id,
+            transaction_type=outflow.transaction_type,
+            amount=outflow.amount,
+            status=outflow.status,
+            destination_account_number=outflow.destination_account_number,
+            utr_number=outflow.utr_number,
+            payee_name=outflow.payee_name,
+            description=outflow.description,
+            business_date=outflow.business_date,
+            submitted_by_user_id=outflow.submitted_by_user_id,
+            submitted_by_name=submitted_by_name,
+            submitted_at=outflow.submitted_at,
+            reviewed_by_user_id=outflow.reviewed_by_user_id,
+            reviewed_by_name=reviewed_by_name,
+            reviewed_at=outflow.reviewed_at,
+            review_note=outflow.review_note,
+            bank_balance_after=balance_after,
+            payment_proof_endpoint=(
+                f"/branch-bank-balance/outflows/{outflow.id}/payment-proof"
+                if outflow.payment_proof_key is not None
+                else None
+            ),
+        )
+        for outflow, balance_after, submitted_by_name, reviewed_by_name in rows
+    ]
+
+
 def _day_out(db: Session, cash_day: BranchCashDay) -> BranchCashDayOut:
     branch = db.get(Office, cash_day.branch_office_id)
     if not branch:
@@ -650,6 +741,7 @@ def _day_out(db: Session, cash_day: BranchCashDay) -> BranchCashDayOut:
     transactions = _transactions(db, cash_day.id)
     (
         investment_collections,
+        fixed_deposit_payments,
         savings_deposits,
         savings_withdrawals,
         member_registration_payments,
@@ -668,6 +760,7 @@ def _day_out(db: Session, cash_day: BranchCashDay) -> BranchCashDayOut:
     expected_closing = (
         total_accepted_opening_cash
         + investment_collections
+        + fixed_deposit_payments
         + savings_deposits
         + member_registration_payments
         + share_purchase_payments
@@ -717,7 +810,9 @@ def _day_out(db: Session, cash_day: BranchCashDay) -> BranchCashDayOut:
             cash_day.business_date,
         ),
         bank_transactions=_bank_transactions_for_cash_day(db, cash_day),
+        bank_outflows=_bank_outflows_for_cash_day(db, cash_day),
         total_investment_collections=investment_collections,
+        total_fixed_deposit_payments=fixed_deposit_payments,
         total_savings_deposits=savings_deposits,
         total_savings_withdrawals=savings_withdrawals,
         total_member_registration_payments=member_registration_payments,

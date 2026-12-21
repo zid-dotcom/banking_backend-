@@ -204,6 +204,7 @@ def _enrollment_out(
         )
     return InvestmentEnrollmentOut(
         application_code=enrollment.application_code,
+        account_number=enrollment.account_number,
         member_code=member.member_code,
         member_name=member.full_name,
         scheme_code=scheme.code,

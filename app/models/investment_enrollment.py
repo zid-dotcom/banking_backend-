@@ -48,10 +48,15 @@ class InvestmentEnrollment(Base):
             "payment_transaction_id",
             name="uq_investment_enrollments_payment_transaction_id",
         ),
+        UniqueConstraint(
+            "account_number",
+            name="uq_investment_enrollments_account_number",
+        ),
     )
 
     id = Column(Integer, primary_key=True)
     application_code = Column(String(50), nullable=False)
+    account_number = Column(String(16), nullable=True)
     member_application_id = Column(
         Integer,
         ForeignKey("member_applications.id"),

@@ -6,7 +6,10 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.dependencies import require_roles
 from app.models.user import User
-from app.schemas.member_registration_settings import MemberRegistrationSettingsOut
+from app.schemas.member_registration_settings import (
+    MemberRegistrationBankDetailsOut,
+    MemberRegistrationSettingsOut,
+)
 from app.services import member_registration_settings_service
 
 router = APIRouter()
@@ -70,3 +73,18 @@ def superadmin_get_member_registration_settings(
 )
 def public_get_member_registration_settings(db: Session = Depends(get_db)):
     return member_registration_settings_service.get_member_registration_settings(db)
+
+
+@router.get(
+    "/accountant/member-registration/bank-details",
+    response_model=MemberRegistrationBankDetailsOut,
+    tags=["Branch Accountant Member Registration APIs"],
+    summary="Get bank details configured by Super Admin",
+)
+def accountant_get_member_registration_bank_details(
+    db: Session = Depends(get_db),
+    _=Depends(require_roles("BRANCH_ACCOUNTANT")),
+):
+    return member_registration_settings_service.get_member_registration_bank_details(
+        db
+    )

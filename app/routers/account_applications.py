@@ -16,8 +16,18 @@ from app.schemas.account_application import (
     FixedDepositApplicationCreate,
     FixedDepositMemberNomineeOut,
 )
+from app.schemas.fixed_deposit_cash_workflow import (
+    FixedDepositCashAccountantDecision,
+    FixedDepositCashApplicationOut,
+    FixedDepositCashierDecision,
+    FixedDepositCashManagerDecision,
+)
 from app.schemas.savings_cash_workflow import SavingsCashApplicationOut
-from app.services import account_application_service, savings_cash_workflow_service
+from app.services import (
+    account_application_service,
+    fixed_deposit_cash_workflow_service,
+    savings_cash_workflow_service,
+)
 
 router = APIRouter()
 
@@ -136,16 +146,109 @@ async def cashier_list_pending_savings_account_applications(
 
 @router.get(
     "/cashier/fd-account-applications/pending-cash",
-    response_model=list[AccountApplicationOut],
+    response_model=list[FixedDepositCashApplicationOut],
     tags=["Cashier Account Application APIs"],
+    summary="List pending cash FD applications with workflow audit",
 )
 async def cashier_list_pending_fixed_deposit_account_applications(
     db: Session = Depends(get_db),
     cashier: User = Depends(require_roles("CASHIER")),
 ):
-    return await account_application_service.list_cash_pending_fixed_deposit_account_applications(
+    return await fixed_deposit_cash_workflow_service.list_cashier_pending(
         db,
         cashier,
+    )
+
+
+@router.patch(
+    "/cashier/fd-account-applications/{application_code}/cash-receipt",
+    response_model=FixedDepositCashApplicationOut,
+    tags=["Cashier Account Application APIs"],
+    summary="Verify cash receipt for a Fixed Deposit application",
+)
+async def review_fixed_deposit_cash_receipt(
+    application_code: str,
+    data: FixedDepositCashierDecision,
+    db: Session = Depends(get_db),
+    cashier: User = Depends(require_roles("CASHIER")),
+):
+    return await fixed_deposit_cash_workflow_service.review_cash_receipt(
+        db,
+        application_code,
+        data,
+        cashier,
+    )
+
+
+@router.get(
+    "/accountant/fd-account-applications/pending-cash",
+    response_model=list[FixedDepositCashApplicationOut],
+    tags=["Branch Accountant Account Application APIs"],
+    summary="List cash FD applications awaiting Accountant review",
+)
+async def accountant_list_pending_cash_fixed_deposit_applications(
+    db: Session = Depends(get_db),
+    accountant: User = Depends(require_roles("BRANCH_ACCOUNTANT")),
+):
+    return await fixed_deposit_cash_workflow_service.list_accountant_pending(
+        db,
+        accountant,
+    )
+
+
+@router.patch(
+    "/accountant/fd-account-applications/{application_code}/cash-approval",
+    response_model=FixedDepositCashApplicationOut,
+    tags=["Branch Accountant Account Application APIs"],
+    summary="Approve or return a cashier-verified FD payment",
+)
+async def review_fixed_deposit_cash_as_accountant(
+    application_code: str,
+    data: FixedDepositCashAccountantDecision,
+    db: Session = Depends(get_db),
+    accountant: User = Depends(require_roles("BRANCH_ACCOUNTANT")),
+):
+    return await fixed_deposit_cash_workflow_service.review_cash_as_accountant(
+        db,
+        application_code,
+        data,
+        accountant,
+    )
+
+
+@router.get(
+    "/branch-manager/fd-account-applications/pending-approval",
+    response_model=list[FixedDepositCashApplicationOut],
+    tags=["Branch Manager Account Application APIs"],
+    summary="List cash FD applications awaiting Manager approval",
+)
+async def manager_list_pending_cash_fixed_deposit_applications(
+    db: Session = Depends(get_db),
+    manager: User = Depends(require_roles("BRANCH_MANAGER")),
+):
+    return await fixed_deposit_cash_workflow_service.list_manager_pending(
+        db,
+        manager,
+    )
+
+
+@router.patch(
+    "/branch-manager/fd-account-applications/{application_code}/decision",
+    response_model=FixedDepositCashApplicationOut,
+    tags=["Branch Manager Account Application APIs"],
+    summary="Approve or reject an Accountant-reviewed cash FD application",
+)
+async def decide_cash_fixed_deposit_application(
+    application_code: str,
+    data: FixedDepositCashManagerDecision,
+    db: Session = Depends(get_db),
+    manager: User = Depends(require_roles("BRANCH_MANAGER")),
+):
+    return await fixed_deposit_cash_workflow_service.decide_as_manager(
+        db,
+        application_code,
+        data,
+        manager,
     )
 
 

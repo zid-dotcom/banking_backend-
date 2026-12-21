@@ -32,6 +32,10 @@ from app.models.account_application import (  # noqa: F401
 )
 from app.models.employee import Employee  # noqa: F401
 from app.models.deposit_scheme import DepositScheme  # noqa: F401
+from app.models.fixed_deposit_account import FixedDepositAccount  # noqa: F401
+from app.models.fixed_deposit_application_review import (  # noqa: F401
+    FixedDepositApplicationReview,
+)
 from app.models.investment_scheme import InvestmentScheme  # noqa: F401
 from app.models.investment_enrollment import (  # noqa: F401
     InvestmentEnrollment,

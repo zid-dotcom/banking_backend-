@@ -26,6 +26,7 @@ from app.models.user import User
 from app.schemas.savings_cash_workflow import (
     CashWorkflowApplicationType,
     CashWorkflowHistoryOut,
+    DistrictWorkflowApplicationType,
     SavingsCashActorOut,
     SavingsCashReviewOut,
 )
@@ -483,6 +484,7 @@ def _workflow_history_records(
                     )
                     for review in enrollment_reviews
                 ],
+                account_number=enrollment.account_number,
                 scheme_code=scheme.code,
                 scheme_name=scheme.name,
                 payment_frequency=enrollment.payment_frequency,
@@ -805,7 +807,7 @@ def list_district_cash_workflow_history(
     to_date: date | None = None,
     branch_code: str | None = None,
     all_dates: bool = False,
-    application_type: CashWorkflowApplicationType | None = None,
+    application_type: DistrictWorkflowApplicationType | None = None,
 ) -> list[CashWorkflowHistoryOut]:
     district = _district_for_staff(db, district_accountant)
     start_at, end_at = history_date_bounds(from_date, to_date, all_dates)

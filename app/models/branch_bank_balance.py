@@ -122,6 +122,10 @@ class BranchBankOutflow(Base):
         ),
         CheckConstraint("amount > 0", name="ck_branch_bank_outflows_amount"),
         CheckConstraint(
+            "status IN ('pending', 'approved', 'rejected')",
+            name="ck_branch_bank_outflows_status",
+        ),
+        CheckConstraint(
             "transaction_type != 'head_office_transfer' OR "
             "destination_account_number IS NOT NULL",
             name="ck_branch_bank_outflows_head_office_account",
@@ -147,6 +151,8 @@ class BranchBankOutflow(Base):
     )
     transaction_type = Column(String(40), nullable=False)
     amount = Column(Numeric(14, 2), nullable=False)
+    status = Column(String(20), nullable=False, default="pending")
+    payment_proof_key = Column(String(300), nullable=True)
     destination_account_number = Column(String(80), nullable=True)
     utr_number = Column(String(120), nullable=True)
     payee_name = Column(String(150), nullable=True)
@@ -154,6 +160,9 @@ class BranchBankOutflow(Base):
     business_date = Column(Date, nullable=False)
     submitted_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     submitted_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    reviewed_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    reviewed_at = Column(DateTime, nullable=True)
+    review_note = Column(Text, nullable=True)
 
 
 class BranchCashDayAdditionalOpening(Base):

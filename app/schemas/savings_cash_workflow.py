@@ -12,6 +12,14 @@ CashWorkflowApplicationType = Literal[
     "savings",
     "shares",
     "investment",
+    "fixed_deposit",
+]
+
+DistrictWorkflowApplicationType = Literal[
+    "member_registration",
+    "savings",
+    "shares",
+    "investment",
 ]
 
 
@@ -113,6 +121,7 @@ class CashWorkflowHistoryOut(BaseModel):
         "opening_deposit",
         "share_purchase",
         "investment_installment",
+        "fixed_deposit",
     ]
     payment_status: str | None
     application_status: str
@@ -126,4 +135,6 @@ class CashWorkflowHistoryOut(BaseModel):
     scheme_code: str | None = None
     scheme_name: str | None = None
     payment_frequency: Literal["daily", "weekly", "monthly"] | None = None
+    interest_payout_frequency: str | None = None
+    auto_renewal_requested: bool | None = None
     created_at: datetime

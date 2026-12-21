@@ -36,6 +36,7 @@ BranchCashTransactionType = Literal[
     "member_registration_payment",
     "share_purchase_payment",
     "savings_opening_payment",
+    "fixed_deposit_payment",
 ]
 
 
@@ -215,6 +216,7 @@ class BranchCashTransactionOut(BaseModel):
     id: int
     transaction_code: str
     investment_application_code: str | None = None
+    fixed_deposit_application_code: str | None = None
     member_registration_application_code: str | None = None
     share_number: str | None = None
     savings_application_code: str | None = None
@@ -266,7 +268,9 @@ class BranchCashDayOut(BaseModel):
     bank_balance_after_closing: Decimal | None = None
     bank_balance_after_day: Decimal
     bank_transactions: list[BranchBankTransactionOut] = Field(default_factory=list)
+    bank_outflows: list[BranchBankOutflowOut] = Field(default_factory=list)
     total_investment_collections: Decimal
+    total_fixed_deposit_payments: Decimal
     total_savings_deposits: Decimal
     total_savings_withdrawals: Decimal
     total_member_registration_payments: Decimal
@@ -331,8 +335,18 @@ class BranchCashDayReportOut(BaseModel):
     bank_transactions: list[BranchBankTransactionOut]
     bank_transaction_limit: int
     bank_transaction_offset: int
-    total_bank_outflow_count: int
-    total_bank_outflow_amount: Decimal
+    total_bank_outflow_count: int = Field(
+        description="Approved outflow count; pending and rejected requests are excluded."
+    )
+    total_bank_outflow_amount: Decimal = Field(
+        description="Amount debited for approved outflows only."
+    )
+    total_pending_bank_outflow_count: int = Field(
+        description="Pending outflow requests; these have not debited the bank balance."
+    )
+    total_pending_bank_outflow_amount: Decimal = Field(
+        description="Amount requested in pending outflows; not yet debited."
+    )
     bank_outflows: list[BranchBankOutflowOut] = Field(default_factory=list)
     bank_outflow_limit: int
     bank_outflow_offset: int
@@ -383,8 +397,18 @@ class BranchCashDaySummaryOut(BaseModel):
     super_admin_credits: list[BranchBankCreditOut] = Field(default_factory=list)
     super_admin_credit_limit: int
     super_admin_credit_offset: int
-    total_bank_outflow_count: int
-    total_bank_outflow_amount: Decimal
+    total_bank_outflow_count: int = Field(
+        description="Approved outflow count; pending and rejected requests are excluded."
+    )
+    total_bank_outflow_amount: Decimal = Field(
+        description="Amount debited for approved outflows only."
+    )
+    total_pending_bank_outflow_count: int = Field(
+        description="Pending outflow requests; these have not debited the bank balance."
+    )
+    total_pending_bank_outflow_amount: Decimal = Field(
+        description="Amount requested in pending outflows; not yet debited."
+    )
     bank_outflows: list[BranchBankOutflowOut] = Field(default_factory=list)
     bank_outflow_limit: int
     bank_outflow_offset: int

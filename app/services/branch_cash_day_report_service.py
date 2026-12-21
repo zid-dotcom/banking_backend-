@@ -3,7 +3,7 @@ from decimal import Decimal
 
 from fastapi import HTTPException, status
 from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.models.branch_bank_balance import (
     BranchBankAccount,
@@ -88,6 +88,7 @@ def get_cash_day_report(
         "savings_opening_payment",
         "investment_enrollment_payment",
         "investment_payment",
+        "fixed_deposit_payment",
         "deposit",
         "withdrawal",
     )
@@ -214,17 +215,27 @@ def get_cash_day_report(
         .limit(limit)
         .all()
     )
+    outflow_submitter = aliased(User)
+    outflow_reviewer = aliased(User)
     outflow_query = (
         db.query(
             BranchBankOutflow,
             BranchBankTransaction.balance_after,
-            User.full_name,
+            outflow_submitter.full_name,
+            outflow_reviewer.full_name,
         )
-        .join(
+        .outerjoin(
             BranchBankTransaction,
             BranchBankTransaction.id == BranchBankOutflow.bank_transaction_id,
         )
-        .join(User, User.id == BranchBankOutflow.submitted_by_user_id)
+        .join(
+            outflow_submitter,
+            outflow_submitter.id == BranchBankOutflow.submitted_by_user_id,
+        )
+        .outerjoin(
+            outflow_reviewer,
+            outflow_reviewer.id == BranchBankOutflow.reviewed_by_user_id,
+        )
         .filter(BranchBankOutflow.branch_office_id == branch.id)
     )
     if from_date is not None:
@@ -235,12 +246,22 @@ def get_cash_day_report(
         outflow_query = outflow_query.filter(
             BranchBankOutflow.business_date <= to_date
         )
-    total_bank_outflow_count = outflow_query.count()
+    total_bank_outflow_count = outflow_query.filter(
+        BranchBankOutflow.status == "approved"
+    ).count()
     total_bank_outflow_amount = (
-        outflow_query.with_entities(
+        outflow_query.filter(BranchBankOutflow.status == "approved")
+        .with_entities(
             func.coalesce(func.sum(BranchBankOutflow.amount), 0)
         ).scalar()
     )
+    pending_outflow_query = outflow_query.filter(
+        BranchBankOutflow.status == "pending"
+    )
+    total_pending_bank_outflow_count = pending_outflow_query.count()
+    total_pending_bank_outflow_amount = pending_outflow_query.with_entities(
+        func.coalesce(func.sum(BranchBankOutflow.amount), 0)
+    ).scalar()
     outflow_rows = (
         outflow_query.order_by(
             BranchBankOutflow.business_date.desc(),
@@ -257,6 +278,7 @@ def get_cash_day_report(
             bank_transaction_id=outflow.bank_transaction_id,
             transaction_type=outflow.transaction_type,
             amount=outflow.amount,
+            status=outflow.status,
             destination_account_number=outflow.destination_account_number,
             utr_number=outflow.utr_number,
             payee_name=outflow.payee_name,
@@ -265,9 +287,18 @@ def get_cash_day_report(
             submitted_by_user_id=outflow.submitted_by_user_id,
             submitted_by_name=submitted_by_name,
             submitted_at=outflow.submitted_at,
+            reviewed_by_user_id=outflow.reviewed_by_user_id,
+            reviewed_by_name=reviewed_by_name,
+            reviewed_at=outflow.reviewed_at,
+            review_note=outflow.review_note,
             bank_balance_after=balance_after,
+            payment_proof_endpoint=(
+                f"/branch-bank-balance/outflows/{outflow.id}/payment-proof"
+                if outflow.payment_proof_key is not None
+                else None
+            ),
         )
-        for outflow, balance_after, submitted_by_name in outflow_rows
+        for outflow, balance_after, submitted_by_name, reviewed_by_name in outflow_rows
     ]
 
     def bank_balance_as_of(end_date: date | None) -> Decimal:
@@ -361,6 +392,10 @@ def get_cash_day_report(
         bank_transaction_offset=offset,
         total_bank_outflow_count=total_bank_outflow_count,
         total_bank_outflow_amount=Decimal(total_bank_outflow_amount or 0),
+        total_pending_bank_outflow_count=total_pending_bank_outflow_count,
+        total_pending_bank_outflow_amount=Decimal(
+            total_pending_bank_outflow_amount or 0
+        ),
         bank_outflows=bank_outflows,
         bank_outflow_limit=limit,
         bank_outflow_offset=offset,

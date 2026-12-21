@@ -509,6 +509,7 @@ def decide_closing(
             )
         (
             investment,
+            fixed_deposit_payments,
             deposits,
             withdrawals,
             registration_payments,
@@ -529,6 +530,7 @@ def decide_closing(
         expected_amount = (
             accepted_opening_total
             + investment
+            + fixed_deposit_payments
             + deposits
             + registration_payments
             + share_payments
@@ -537,7 +539,8 @@ def decide_closing(
         if cash_day.closing_amount != expected_amount:
             raise HTTPException(
                 status.HTTP_409_CONFLICT,
-                "Closing cash does not match opening cash plus verified receipts and Savings deposits minus withdrawals",
+                "Closing cash does not match opening cash plus verified receipts, "
+                "including Fixed Deposit receipts, and Savings deposits minus withdrawals",
             )
         record_bank_movement(
             db,

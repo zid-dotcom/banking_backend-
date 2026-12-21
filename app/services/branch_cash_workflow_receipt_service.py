@@ -30,6 +30,7 @@ def record_cashier_workflow_payment(
     share_id: int | None = None,
     savings_application_id: int | None = None,
     investment_enrollment_id: int | None = None,
+    fixed_deposit_application_id: int | None = None,
 ) -> BranchCashTransaction:
     cash_day = (
         db.query(BranchCashDay)
@@ -51,6 +52,7 @@ def record_cashier_workflow_payment(
         share_id,
         savings_application_id,
         investment_enrollment_id,
+        fixed_deposit_application_id,
     ]
     if sum(target_id is not None for target_id in target_ids) != 1:
         raise HTTPException(
@@ -61,6 +63,10 @@ def record_cashier_workflow_payment(
         (BranchCashTransaction.member_application_id, member_application_id),
         (BranchCashTransaction.share_id, share_id),
         (BranchCashTransaction.savings_application_id, savings_application_id),
+        (
+            BranchCashTransaction.fixed_deposit_application_id,
+            fixed_deposit_application_id,
+        ),
     ):
         if target_id is not None and db.query(BranchCashTransaction.id).filter(
             column == target_id
@@ -78,6 +84,7 @@ def record_cashier_workflow_payment(
         member_application_id=member_application_id,
         share_id=share_id,
         savings_application_id=savings_application_id,
+        fixed_deposit_application_id=fixed_deposit_application_id,
         transaction_type=transaction_type,
         amount=amount,
         source_type="cashier",

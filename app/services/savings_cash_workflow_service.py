@@ -8,13 +8,11 @@ from sqlalchemy.orm import Session
 
 from app.core.access import is_office_active
 from app.models.account_application import SavingsAccountApplication
-from app.models.account_product_code import AccountProductCode
 from app.models.employee import Employee
 from app.models.member_application import MemberApplication
 from app.models.office import Office
 from app.models.role import Role
 from app.models.savings_account import (
-    AccountNumberCounter,
     SavingsAccount,
     SavingsAccountTransaction,
     SavingsCashApplicationReview,
@@ -33,6 +31,7 @@ from app.schemas.savings_cash_workflow import (
 )
 from app.services.cost_centre_service import lock_cost_centre_for_branch
 from app.services.object_storage_service import create_private_download_url
+from app.services.account_number_service import generate_account_number
 from app.services.branch_cash_workflow_receipt_service import (
     record_cashier_workflow_payment,
 )
@@ -1037,98 +1036,11 @@ async def review_savings_cash_as_accountant(
     return await _application_out(db, application, _review_rows(db, application.id))
 
 
-def _luhn_check_digit(number: str) -> str:
-    total = 0
-    double_digit = True
-    for character in reversed(number):
-        value = int(character)
-        if double_digit:
-            value *= 2
-            if value > 9:
-                value -= 9
-        total += value
-        double_digit = not double_digit
-    return str((-total) % 10)
-
-
 def _generate_savings_account_number(
     db: Session,
     branch_id: int,
 ) -> str:
-    branch = (
-        db.query(Office)
-        .filter(Office.id == branch_id)
-        .with_for_update()
-        .first()
-    )
-    district = db.get(Office, branch.district_id) if branch and branch.district_id else None
-    if (
-        not branch
-        or branch.office_type != "branch"
-        or not branch.account_number_code
-        or not district
-        or district.office_type != "district"
-        or not district.account_number_code
-    ):
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            "Branch and district account-number codes must be configured",
-        )
-    if (
-        len(branch.account_number_code) != 3
-        or not branch.account_number_code.isdigit()
-        or len(district.account_number_code) != 3
-        or not district.account_number_code.isdigit()
-    ):
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            "Branch or district account-number code is invalid",
-        )
-
-    product_code = (
-        db.query(AccountProductCode)
-        .filter(AccountProductCode.product_type == "savings")
-        .first()
-    )
-    if not product_code or len(product_code.bank_code) != 2 or not product_code.bank_code.isdigit():
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            "Savings product bank code is not configured correctly",
-        )
-
-    counter = (
-        db.query(AccountNumberCounter)
-        .filter(
-            AccountNumberCounter.product_type == "savings",
-            AccountNumberCounter.branch_office_id == branch.id,
-        )
-        .with_for_update()
-        .first()
-    )
-    if counter is None:
-        serial = 1
-        counter = AccountNumberCounter(
-            product_type="savings",
-            branch_office_id=branch.id,
-            next_serial=2,
-        )
-        db.add(counter)
-    else:
-        serial = counter.next_serial
-        if serial > 9_999_999:
-            raise HTTPException(
-                status.HTTP_409_CONFLICT,
-                "Savings account-number serial range is exhausted for this branch",
-            )
-        counter.next_serial += 1
-
-    body = (
-        product_code.bank_code
-        + district.account_number_code
-        + branch.account_number_code
-        + f"{serial:07d}"
-    )
-    return body + _luhn_check_digit(body)
+    return generate_account_number(db, branch_id, "savings")
 
 
 def _save_manager_decision(
