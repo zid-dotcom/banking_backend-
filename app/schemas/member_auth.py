@@ -165,6 +165,37 @@ class MemberSavingsAccountDetailsOut(BaseModel):
     transactions: list[MemberSavingsTransactionOut] = Field(default_factory=list)
 
 
+class MemberFixedDepositAccountDetailsOut(BaseModel):
+    application_code: str
+    account_number: str
+    scheme_code: str
+    scheme_name: str
+    scheme_description: str | None = None
+    principal_amount: Decimal
+    term_months: int
+    annual_interest_rate: Decimal
+    interest_method: str
+    interest_payout_frequency: str
+    early_withdrawal_allowed: bool
+    early_withdrawal_penalty_percent: Decimal
+    auto_renewal_requested: bool
+    auto_renewal_allowed: bool
+    loan_against_deposit_allowed: bool
+    application_status: str
+    opened_at: datetime
+    application_created_at: datetime
+    payment_method: str | None = None
+    payment_transaction_id: str | None = None
+    payment_proof_url: str | None = None
+    nominee_name: str | None = None
+    nominee_relationship: str | None = None
+    nominee_date_of_birth: date | None = None
+    nominee_aadhaar_last4: str | None = None
+    nominee_pan_last4: str | None = None
+    branch_code: str
+    branch_name: str
+
+
 class MemberShareDetailsOut(BaseModel):
     share_number: str
     source_type: str

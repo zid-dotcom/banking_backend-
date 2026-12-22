@@ -17,6 +17,7 @@ from app.schemas.branch_manager_member_directory import (
 )
 from app.schemas.investment_enrollment import InvestmentEnrollmentOut
 from app.schemas.member_auth import MemberSharesOut
+from app.schemas.member_auth import MemberFixedDepositAccountDetailsOut
 from app.services import member_auth_service
 
 
@@ -238,4 +239,20 @@ async def approved_member_investments_out(
     member: MemberApplication,
 ) -> list[InvestmentEnrollmentOut]:
     return await member_auth_service.member_investments_out(db, member)
+
+
+async def approved_member_fixed_deposit_accounts_out(
+    db: Session,
+    member: MemberApplication,
+) -> list[MemberFixedDepositAccountDetailsOut]:
+    return await member_auth_service.member_fixed_deposit_accounts_out(db, member)
+
+
+async def get_approved_member_fixed_deposit_accounts(
+    db: Session,
+    manager: User,
+    member_id: int,
+) -> list[MemberFixedDepositAccountDetailsOut]:
+    member = _approved_member_for_manager(db, manager, member_id)
+    return await approved_member_fixed_deposit_accounts_out(db, member)
 

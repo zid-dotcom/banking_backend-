@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.models.account_application import FixedDepositAccountApplication
 from app.models.branch_cash_day import BranchCashTransaction
 from app.models.deposit_scheme import DepositScheme
+from app.models.fixed_deposit_account import FixedDepositAccount
 from app.models.fixed_deposit_application_review import (
     FixedDepositApplicationReview,
 )

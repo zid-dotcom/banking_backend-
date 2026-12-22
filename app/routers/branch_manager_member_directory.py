@@ -13,6 +13,7 @@ from app.schemas.branch_manager_member_directory import (
 )
 from app.schemas.investment_enrollment import InvestmentEnrollmentOut
 from app.schemas.member_auth import MemberSharesOut
+from app.schemas.member_auth import MemberFixedDepositAccountDetailsOut
 from app.services import branch_manager_member_directory_service
 
 router = APIRouter()
@@ -110,6 +111,25 @@ async def get_branch_manager_approved_member_investments(
     manager: User = Depends(require_roles("BRANCH_MANAGER")),
 ):
     return await branch_manager_member_directory_service.get_approved_member_investments(
+        db,
+        manager,
+        member_id,
+    )
+
+
+@router.get(
+    "/branch-manager/members/approved/{member_id}/fixed-deposit-accounts",
+    response_model=list[MemberFixedDepositAccountDetailsOut],
+    response_model_exclude_none=True,
+    tags=["Branch Manager Approved Member Directory APIs"],
+    summary="Get approved Fixed Deposit accounts and payment details",
+)
+async def get_branch_manager_approved_member_fixed_deposits(
+    member_id: Annotated[int, Path(gt=0)],
+    db: Session = Depends(get_db),
+    manager: User = Depends(require_roles("BRANCH_MANAGER")),
+):
+    return await branch_manager_member_directory_service.get_approved_member_fixed_deposit_accounts(
         db,
         manager,
         member_id,

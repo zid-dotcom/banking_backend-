@@ -11,6 +11,7 @@ from app.models.branch_bank_balance import (
     BranchBankTransaction,
 )
 from app.models.branch_cash_day import BranchCashDay, BranchCashTransaction
+from app.models.office import Office
 from app.models.user import User
 from app.schemas.branch_bank_balance import (
     BranchBankCreditOut,
@@ -26,13 +27,14 @@ from app.services.branch_cash_day_common import _branch_for_user, _day_out
 
 def get_cash_day_report(
     db: Session,
-    staff: User,
+    staff: User | None,
     role_code: str,
     limit: int,
     offset: int,
     from_date: date | None,
     to_date: date | None,
     all_dates: bool = False,
+    branch_override: Office | None = None,
 ) -> BranchCashDayReportOut:
     if all_dates and (from_date is not None or to_date is not None):
         raise HTTPException(
@@ -44,7 +46,15 @@ def get_cash_day_report(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "from_date must not be after to_date",
         )
-    branch = _branch_for_user(db, staff, role_code)
+    if branch_override is None:
+        if staff is None:
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                "A staff member or explicit branch is required for a cash-day report",
+            )
+        branch = _branch_for_user(db, staff, role_code)
+    else:
+        branch = branch_override
     day_filters = [
         BranchCashDay.branch_office_id == branch.id,
         BranchCashDay.status != "holiday",

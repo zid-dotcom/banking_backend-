@@ -180,17 +180,9 @@ def _actor_names(db: Session, user_ids: set[int]) -> dict[int, str]:
     }
 
 
-def _date_filter_error(from_date: date | None, to_date: date | None) -> None:
-    if from_date and to_date and from_date > to_date:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "from_date must not be after to_date",
-        )
-
-
 async def get_online_transaction_report(
     db: Session,
-    staff: User,
+    staff: User | None,
     limit: int,
     offset: int,
     from_date: date | None,
@@ -198,14 +190,24 @@ async def get_online_transaction_report(
     role_code: str = "BRANCH_ACCOUNTANT",
     all_dates: bool = False,
     include_items: bool = True,
+    branch_override: Office | None = None,
 ) -> BranchAccountantOnlineTransactionReportOut:
     if all_dates and (from_date is not None or to_date is not None):
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "all_dates=true cannot be combined with from_date or to_date",
         )
-    _date_filter_error(from_date, to_date)
-    branch = _branch_for_staff(db, staff, role_code)
+    if from_date and to_date and from_date > to_date:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "from_date must not be after to_date",
+        )
+    if branch_override is None and staff is None:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "A staff member or explicit branch is required for an online report",
+        )
+    branch = branch_override or _branch_for_staff(db, staff, role_code)
     start, end = _date_bounds_utc(from_date, to_date)
 
     registrations_query = db.query(MemberApplication).filter(

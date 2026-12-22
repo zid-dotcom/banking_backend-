@@ -28,9 +28,13 @@ from app.schemas.branch_manager_member_directory import (
     ApprovedMemberSavingsOut,
     ApprovedMemberSummaryOut,
 )
-from app.schemas.member_auth import MemberSharesOut
+from app.schemas.member_auth import (
+    MemberFixedDepositAccountDetailsOut,
+    MemberSharesOut,
+)
 from app.schemas.investment_enrollment import InvestmentEnrollmentOut
 from app.services import branch_manager_member_directory_service
+from app.services import member_auth_service
 from app.services import member_registration_service
 
 logger = logging.getLogger(__name__)
@@ -223,6 +227,18 @@ async def get_approved_member_investments(
     )
 
 
+async def get_approved_member_fixed_deposit_accounts(
+    db: Session,
+    member_id: int,
+    branch_code: str | None,
+) -> list[MemberFixedDepositAccountDetailsOut]:
+    member = _approved_member_for_super_admin(db, member_id, branch_code)
+    return await branch_manager_member_directory_service.approved_member_fixed_deposit_accounts_out(
+        db,
+        member,
+    )
+
+
 def update_approved_member_referral(
     db: Session,
     member_code: str,
@@ -346,6 +362,9 @@ async def get_approved_member_detail(
         )
         .all()
     )
+    fixed_deposit_accounts = (
+        await member_auth_service.member_fixed_deposit_accounts_out(db, application)
+    )
     return SuperAdminApprovedMemberDetailOut(
         **members[0].model_dump(),
         aadhaar_number=aadhaar_number,
@@ -397,6 +416,11 @@ async def get_approved_member_detail(
             )
             for savings_application, scheme, account in savings_rows
         ],
+        total_fixed_deposit_principal=sum(
+            (account.principal_amount for account in fixed_deposit_accounts),
+            Decimal("0.00"),
+        ),
+        fixed_deposit_accounts=fixed_deposit_accounts,
     )
 
 

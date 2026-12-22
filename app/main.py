@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.exc import SQLAlchemyError
 from app.core.database import SessionLocal
 from app.routers import (
+    approved_fixed_deposit_accounts,
     account_product_codes,
     account_applications,
     auth,
@@ -37,6 +38,7 @@ from app.routers import (
     shares_online_flow,
     staff_applications,
     super_admin_directory,
+    superadmin_branch_reports,
 
 )
 from app.services.branch_cash_day_common import _business_today
@@ -119,7 +121,22 @@ tags_metadata = [
         "name": "Branch Accountant Approved Member Directory APIs",
         "description": (
             "View approved members assigned to the accountant's branch, including "
-            "Savings deposits and withdrawals and investment payment histories."
+            "Savings deposits and withdrawals, investment payment histories, and "
+            "approved Fixed Deposit details."
+        ),
+    },
+    {
+        "name": "Branch Manager Approved Member Directory APIs",
+        "description": (
+            "View approved members in the manager's branch, including their "
+            "Savings, share, investment, and Fixed Deposit details."
+        ),
+    },
+    {
+        "name": "District Accountant Approved Member Directory APIs",
+        "description": (
+            "View approved members for a selected branch in the district, including "
+            "their Savings, share, investment, and Fixed Deposit details."
         ),
     },
     {
@@ -176,7 +193,8 @@ tags_metadata = [
         "name": "Super Admin Member Directory APIs",
         "description": (
             "Search approved members and view their details, approved Savings "
-            "accounts, and approved shares with branch filters and pagination."
+            "accounts, approved shares, and Fixed Deposit accounts with branch "
+            "filters and pagination."
         ),
     },
     {"name": "Staff - Referral APIs"},
@@ -250,6 +268,7 @@ app.include_router(branch_cash_day.router)
 app.include_router(district_accountant_member_directory.router)
 app.include_router(account_product_codes.router)
 app.include_router(account_applications.router)
+app.include_router(approved_fixed_deposit_accounts.router)
 app.include_router(savings_cash_workflow.router)
 app.include_router(employees.router)
 app.include_router(offices.router)
@@ -269,6 +288,7 @@ app.include_router(shares.router)
 app.include_router(shares_online_flow.router)
 app.include_router(staff_applications.router)
 app.include_router(super_admin_directory.router)
+app.include_router(superadmin_branch_reports.router)
 app.include_router(staff_activity_history.router)
 
 # Agriculture module

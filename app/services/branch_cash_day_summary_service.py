@@ -11,6 +11,7 @@ from app.models.branch_bank_balance import (
     BranchBankTransaction,
 )
 from app.models.branch_cash_day import BranchCashDay, BranchCashTransaction
+from app.models.office import Office
 from app.models.user import User
 from app.schemas.branch_bank_balance import (
     BranchBankCreditOut,
@@ -134,20 +135,29 @@ def _bank_balance_at_end(
 
 async def get_branch_cash_day_summary(
     db: Session,
-    staff: User,
+    staff: User | None,
     role_code: str,
     from_date: date | None = None,
     to_date: date | None = None,
     all_dates: bool = False,
     outflow_limit: int = 50,
     outflow_offset: int = 0,
+    branch_override: Office | None = None,
 ) -> BranchCashDaySummaryOut:
     from_date, to_date, all_dates = _summary_date_range(
         from_date,
         to_date,
         all_dates,
     )
-    branch = _branch_for_user(db, staff, role_code)
+    if branch_override is None:
+        if staff is None:
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                "A staff member or explicit branch is required for a cash-day summary",
+            )
+        branch = _branch_for_user(db, staff, role_code)
+    else:
+        branch = branch_override
     day_filters = [
         BranchCashDay.branch_office_id == branch.id,
         BranchCashDay.status != "holiday",
@@ -248,6 +258,7 @@ async def get_branch_cash_day_summary(
         role_code=role_code,
         all_dates=all_dates,
         include_items=False,
+        branch_override=branch,
     )
     online_transactions_by_type = [
         BranchOnlineReceivedTypeSummaryOut(

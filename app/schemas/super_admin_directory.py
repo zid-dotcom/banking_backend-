@@ -5,6 +5,7 @@ from typing import Generic, TypeVar
 from pydantic import BaseModel, Field
 
 from app.schemas.member_registration import ApprovedMemberOut
+from app.schemas.member_auth import MemberFixedDepositAccountDetailsOut
 
 T = TypeVar("T")
 
@@ -81,5 +82,11 @@ class SuperAdminApprovedMemberDetailOut(ApprovedMemberOut):
         description="Combined current balance of this member's opened Savings accounts."
     )
     savings_accounts: list[SuperAdminApprovedSavingsOut] = Field(
+        default_factory=list
+    )
+    total_fixed_deposit_principal: Decimal = Field(
+        description="Combined principal of this member's approved Fixed Deposit accounts."
+    )
+    fixed_deposit_accounts: list[MemberFixedDepositAccountDetailsOut] = Field(
         default_factory=list
     )

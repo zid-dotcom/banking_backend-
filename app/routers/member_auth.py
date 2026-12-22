@@ -10,6 +10,7 @@ from app.schemas.member_auth import (
     MemberActivationCodeOut,
     MemberActivationCodeRequest,
     MemberCurrentStatusOut,
+    MemberFixedDepositAccountDetailsOut,
     MemberLoginRequest,
     MemberLoginResponse,
     MemberProfileOut,
@@ -150,6 +151,23 @@ async def get_member_savings_accounts(
     application: MemberApplication = Depends(get_current_member),
 ):
     return await member_auth_service.member_savings_accounts_out(db, application)
+
+
+@router.get(
+    "/me/fixed-deposit-accounts",
+    response_model=list[MemberFixedDepositAccountDetailsOut],
+    response_model_exclude_none=True,
+    tags=["Member Authentication APIs"],
+    summary="List the logged-in member's approved Fixed Deposit accounts",
+)
+async def get_member_fixed_deposit_accounts(
+    db: Session = Depends(get_db),
+    application: MemberApplication = Depends(get_current_member),
+):
+    return await member_auth_service.member_fixed_deposit_accounts_out(
+        db,
+        application,
+    )
 
 
 @router.get(

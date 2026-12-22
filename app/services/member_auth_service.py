@@ -10,8 +10,13 @@ from sqlalchemy.orm import Session
 
 from app.core.access import is_office_active
 from app.core.security import hash_password, verify_password
-from app.models.account_application import SavingsAccountApplication
+from app.models.account_application import (
+    FixedDepositAccountApplication,
+    SavingsAccountApplication,
+)
 from app.models.branch_cash_day import BranchCashTransaction
+from app.models.deposit_scheme import DepositScheme
+from app.models.fixed_deposit_account import FixedDepositAccount
 from app.models.member_application import MemberApplication
 from app.models.member_login import MemberLogin
 from app.models.office import Office
@@ -23,6 +28,7 @@ from app.models.user import User
 from app.schemas.member_auth import (
     MemberActivationCodeOut,
     MemberCurrentStatusOut,
+    MemberFixedDepositAccountDetailsOut,
     MemberPasswordReset,
     MemberPasswordResetCodeOut,
     MemberPasswordResetOut,
@@ -595,6 +601,78 @@ async def member_savings_accounts_out(
                         balance_after,
                     ) in transaction_history
                 ],
+            )
+        )
+    return results
+
+
+async def member_fixed_deposit_accounts_out(
+    db: Session,
+    application: MemberApplication,
+) -> list[MemberFixedDepositAccountDetailsOut]:
+    rows = (
+        db.query(
+            FixedDepositAccount,
+            FixedDepositAccountApplication,
+            DepositScheme,
+            Office,
+        )
+        .join(
+            FixedDepositAccountApplication,
+            FixedDepositAccountApplication.id == FixedDepositAccount.application_id,
+        )
+        .join(DepositScheme, DepositScheme.id == FixedDepositAccount.scheme_id)
+        .join(Office, Office.id == FixedDepositAccount.branch_office_id)
+        .filter(
+            FixedDepositAccount.member_application_id == application.id,
+            FixedDepositAccountApplication.application_status == "approved",
+        )
+        .order_by(
+            FixedDepositAccount.opened_at.desc(),
+            FixedDepositAccount.id.desc(),
+        )
+        .all()
+    )
+    results = []
+    for account, fd_application, scheme, branch in rows:
+        results.append(
+            MemberFixedDepositAccountDetailsOut(
+                application_code=fd_application.application_code,
+                account_number=account.account_number,
+                scheme_code=scheme.code,
+                scheme_name=scheme.name,
+                scheme_description=scheme.description,
+                principal_amount=account.principal_amount,
+                term_months=scheme.term_months,
+                annual_interest_rate=scheme.annual_interest_rate,
+                interest_method=scheme.interest_method,
+                interest_payout_frequency=scheme.interest_payout_frequency,
+                early_withdrawal_allowed=scheme.early_withdrawal_allowed,
+                early_withdrawal_penalty_percent=(
+                    scheme.early_withdrawal_penalty_percent
+                ),
+                auto_renewal_requested=account.auto_renewal_requested,
+                auto_renewal_allowed=scheme.auto_renewal_allowed,
+                loan_against_deposit_allowed=scheme.loan_against_deposit_allowed,
+                application_status=fd_application.application_status,
+                opened_at=account.opened_at,
+                application_created_at=fd_application.created_at,
+                payment_method=fd_application.payment_method,
+                payment_transaction_id=fd_application.payment_transaction_id,
+                payment_proof_url=(
+                    await create_private_download_url(
+                        fd_application.payment_proof_key
+                    )
+                    if fd_application.payment_proof_key
+                    else None
+                ),
+                nominee_name=fd_application.nominee_name,
+                nominee_relationship=fd_application.nominee_relationship,
+                nominee_date_of_birth=fd_application.nominee_date_of_birth,
+                nominee_aadhaar_last4=fd_application.nominee_aadhaar_last4,
+                nominee_pan_last4=fd_application.nominee_pan_last4,
+                branch_code=branch.code,
+                branch_name=branch.name,
             )
         )
     return results

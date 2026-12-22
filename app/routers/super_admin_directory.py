@@ -13,6 +13,7 @@ from app.schemas.branch_manager_member_directory import (
 )
 from app.schemas.investment_enrollment import InvestmentEnrollmentOut
 from app.schemas.member_auth import MemberSharesOut
+from app.schemas.member_auth import MemberFixedDepositAccountDetailsOut
 from app.schemas.super_admin_directory import (
     PaginatedResponse,
     SuperAdminApprovedMemberDetailOut,
@@ -33,7 +34,8 @@ router = APIRouter()
     summary="Search and list approved members with an optional branch filter",
     description=(
         "Search and branch filters are applied before pagination. Each item includes "
-        "member_id for the separate profile, Savings, shares, and investment APIs."
+        "member_id for the separate profile, Savings, shares, investment, and "
+        "Fixed Deposit APIs."
     ),
 )
 def list_super_admin_approved_members(
@@ -146,6 +148,26 @@ async def get_super_admin_approved_member_investments(
     super_admin: User = Depends(require_roles("SUPER_ADMIN")),
 ):
     return await super_admin_directory_service.get_approved_member_investments(
+        db,
+        member_id,
+        branch_code,
+    )
+
+
+@router.get(
+    "/super-admin/members/approved/{member_id}/fixed-deposit-accounts",
+    response_model=list[MemberFixedDepositAccountDetailsOut],
+    response_model_exclude_none=True,
+    tags=["Super Admin Member Directory APIs"],
+    summary="Get approved Fixed Deposit accounts and payment details for one member",
+)
+async def get_super_admin_approved_member_fixed_deposits(
+    member_id: Annotated[int, Path(gt=0)],
+    branch_code: Annotated[str | None, Query(max_length=30)] = None,
+    db: Session = Depends(get_db),
+    super_admin: User = Depends(require_roles("SUPER_ADMIN")),
+):
+    return await super_admin_directory_service.get_approved_member_fixed_deposit_accounts(
         db,
         member_id,
         branch_code,

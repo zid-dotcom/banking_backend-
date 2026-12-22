@@ -11,7 +11,10 @@ from app.schemas.branch_manager_member_directory import (
     ApprovedMemberSavingsOut,
 )
 from app.schemas.investment_enrollment import InvestmentEnrollmentOut
-from app.schemas.member_auth import MemberSharesOut
+from app.schemas.member_auth import (
+    MemberFixedDepositAccountDetailsOut,
+    MemberSharesOut,
+)
 from app.services import branch_manager_member_directory_service as directory_service
 
 
@@ -133,3 +136,15 @@ async def get_approved_member_investments(
 ) -> list[InvestmentEnrollmentOut]:
     member = _approved_member_in_district(db, accountant, member_id)
     return await directory_service.approved_member_investments_out(db, member)
+
+
+async def get_approved_member_fixed_deposit_accounts(
+    db: Session,
+    accountant: User,
+    member_id: int,
+) -> list[MemberFixedDepositAccountDetailsOut]:
+    member = _approved_member_in_district(db, accountant, member_id)
+    return await directory_service.approved_member_fixed_deposit_accounts_out(
+        db,
+        member,
+    )
