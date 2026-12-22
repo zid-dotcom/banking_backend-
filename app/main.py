@@ -47,6 +47,7 @@ from app.services.branch_cash_day_scheduler import ensure_upcoming_sunday_holida
 # Agriculture Module
 from app.routers.agriculture import farmers as agriculture_farmers
 from app.routers.agriculture import land_details as agriculture_land_details
+from app.routers.agriculture import crops as agriculture_crops
 
 
 logger = logging.getLogger(__name__)
@@ -238,6 +239,7 @@ tags_metadata = [
 
     {"name": "Agriculture - Farmers","description": "Farmer registration, approved member lookup, farmer search and management."},
     {"name": "Agriculture - Land Details","description": "Agricultural land registration, land records, document details and verification."},
+    {"name": "Agriculture - Crop Master","description": "Manage crop codes, crop names, categories, duration and active status."},
 ]
 
 app = FastAPI(title="AFX Society ERP", openapi_tags=tags_metadata, lifespan=lifespan)
@@ -294,6 +296,7 @@ app.include_router(staff_activity_history.router)
 # Agriculture module
 app.include_router(agriculture_farmers.router)
 app.include_router(agriculture_land_details.router)
+app.include_router(agriculture_crops.router)
 
 @app.get("/", include_in_schema=False)
 def health():
