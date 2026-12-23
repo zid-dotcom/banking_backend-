@@ -23,6 +23,10 @@ from app.schemas.branch_cash_day import (
     BranchCashTransactionTypeSummaryOut,
 )
 from app.services.branch_cash_day_common import _branch_for_user, _day_out
+from app.services.fixed_deposit_savings_transfer_service import (
+    list_transfer_entries,
+    transfer_totals,
+)
 
 
 def get_cash_day_report(
@@ -149,6 +153,20 @@ def get_cash_day_report(
         Decimal("0.00"),
     )
     total_cash_withdrawal_count, total_cash_withdrawal_amount = totals["withdrawal"]
+    transfer_count, transfer_amount = transfer_totals(
+        db,
+        branch.id,
+        from_date,
+        to_date,
+    )
+    _, transfer_entries = list_transfer_entries(
+        db,
+        branch.id,
+        from_date,
+        to_date,
+        limit,
+        offset,
+    )
 
     bank_account = (
         db.query(BranchBankAccount)
@@ -410,6 +428,11 @@ def get_cash_day_report(
         bank_outflow_limit=limit,
         bank_outflow_offset=offset,
         transactions_by_type=transactions_by_type,
+        total_fixed_deposit_savings_transfer_count=transfer_count,
+        total_fixed_deposit_savings_transfer_amount=transfer_amount,
+        fixed_deposit_savings_transfer_entries=transfer_entries,
+        fixed_deposit_savings_transfer_limit=limit,
+        fixed_deposit_savings_transfer_offset=offset,
         items=[_day_out(db, day) for day in days],
         limit=limit,
         offset=offset,

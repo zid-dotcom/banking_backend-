@@ -22,6 +22,12 @@ class FixedDepositCashApplicationOut(AccountApplicationOut):
     workflow_audit: list[SavingsCashReviewOut] = Field(default_factory=list)
     cash_transaction_code: str | None = None
     account_number: str | None = None
+    payment_status: Literal[
+        "awaiting_verification",
+        "pending_transfer",
+        "debited_and_credited",
+        "rejected",
+    ] | None = None
 
 
 class FixedDepositCashierDecision(BaseModel):
@@ -31,7 +37,7 @@ class FixedDepositCashierDecision(BaseModel):
     @model_validator(mode="after")
     def require_note_when_cash_not_received(self) -> Self:
         if self.status == "not_received" and not (self.note and self.note.strip()):
-            raise ValueError("A note is required when cash was not received")
+            raise ValueError("A note is required when payment was not received or verified")
         return self
 
 
@@ -42,7 +48,7 @@ class FixedDepositCashAccountantDecision(BaseModel):
     @model_validator(mode="after")
     def require_note_when_not_approved(self) -> Self:
         if self.status == "not_approved" and not (self.note and self.note.strip()):
-            raise ValueError("A note is required when cash is not approved")
+            raise ValueError("A note is required when FD payment is not approved")
         return self
 
 

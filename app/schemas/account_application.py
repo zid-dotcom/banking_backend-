@@ -46,8 +46,9 @@ class FixedDepositApplicationCreate(BaseModel):
     member_code: str = Field(min_length=1, max_length=40)
     scheme_code: str = Field(min_length=1, max_length=20)
     deposit_amount: Decimal = Field(gt=0, max_digits=14, decimal_places=2)
-    payment_method: Literal["online", "cash"]
+    payment_method: Literal["online", "cash", "savings_transfer"]
     payment_transaction_id: str | None = Field(default=None, min_length=3, max_length=120)
+    savings_account_number: str | None = Field(default=None, max_length=16)
     auto_renewal_requested: bool = False
     nominee_source: Literal["existing", "new"] | None = None
     nominee_name: str | None = Field(default=None, min_length=2, max_length=150)
@@ -66,6 +67,7 @@ class FixedDepositApplicationCreate(BaseModel):
 
     @field_validator(
         "payment_transaction_id",
+        "savings_account_number",
         "nominee_aadhaar_number",
         "nominee_pan_number",
         mode="before",
@@ -95,6 +97,19 @@ class FixedDepositApplicationCreate(BaseModel):
 
     @model_validator(mode="after")
     def validate_new_nominee_fields(self) -> "FixedDepositApplicationCreate":
+        if self.payment_method == "savings_transfer":
+            if not self.savings_account_number:
+                raise ValueError(
+                    "Savings account number is required for a Savings-to-FD transfer"
+                )
+            if self.payment_transaction_id:
+                raise ValueError(
+                    "Transaction ID is not used for a Savings-to-FD transfer"
+                )
+        elif self.savings_account_number:
+            raise ValueError(
+                "Savings account number is only accepted for a Savings-to-FD transfer"
+            )
         if self.nominee_source == "new":
             required_fields = {
                 "nominee_name": self.nominee_name,
@@ -125,8 +140,9 @@ class AccountApplicationOut(BaseModel):
     scheme_code: str
     scheme_name: str
     deposit_amount: Decimal
-    payment_method: Literal["online", "cash"] | None
+    payment_method: Literal["online", "cash", "savings_transfer"] | None
     payment_transaction_id: str | None
+    savings_account_number: str | None = None
     payment_screenshot_attached: bool
     payment_screenshot_url: str | None = None
     nominee_name: str | None

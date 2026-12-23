@@ -12,6 +12,9 @@ from app.schemas.branch_bank_balance import (
     BranchBankOutflowOut,
     BranchBankTransactionOut,
 )
+from app.schemas.fixed_deposit_savings_transfer import (
+    FixedDepositSavingsTransferEntryOut,
+)
 
 
 CashDayStatus = Literal[
@@ -291,6 +294,9 @@ class BranchCashDayOut(BaseModel):
     closing_approved_at: datetime | None = None
     holiday_reason: str | None = None
     transactions: list[BranchCashTransactionOut] = Field(default_factory=list)
+    fixed_deposit_savings_transfer_entries: list[
+        FixedDepositSavingsTransferEntryOut
+    ] = Field(default_factory=list)
     created_at: datetime
 
 
@@ -351,6 +357,13 @@ class BranchCashDayReportOut(BaseModel):
     bank_outflow_limit: int
     bank_outflow_offset: int
     transactions_by_type: list[BranchCashTransactionTypeSummaryOut]
+    total_fixed_deposit_savings_transfer_count: int
+    total_fixed_deposit_savings_transfer_amount: Decimal
+    fixed_deposit_savings_transfer_entries: list[
+        FixedDepositSavingsTransferEntryOut
+    ] = Field(default_factory=list)
+    fixed_deposit_savings_transfer_limit: int
+    fixed_deposit_savings_transfer_offset: int
     items: list[BranchCashDayOut]
     limit: int
     offset: int
@@ -387,6 +400,8 @@ class BranchCashDaySummaryOut(BaseModel):
     total_cash_withdrawal_amount: Decimal
     net_cash_movement: Decimal
     cash_transactions_by_type: list[BranchCashTransactionTypeSummaryOut]
+    total_fixed_deposit_savings_transfer_count: int
+    total_fixed_deposit_savings_transfer_amount: Decimal
     total_online_verified_transaction_count: int
     total_online_received_amount: Decimal
     online_transactions_by_type: list[BranchOnlineReceivedTypeSummaryOut]

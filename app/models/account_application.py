@@ -71,8 +71,17 @@ class FixedDepositAccountApplication(Base):
             name="ck_fixed_deposit_account_applications_deposit_amount",
         ),
         CheckConstraint(
-            "payment_method IS NULL OR payment_method IN ('online', 'cash')",
+            "payment_method IS NULL OR payment_method IN "
+            "('online', 'cash', 'savings_transfer')",
             name="ck_fixed_deposit_account_applications_payment_method",
+        ),
+        CheckConstraint(
+            "(payment_method = 'savings_transfer' "
+            "AND source_savings_account_id IS NOT NULL) OR "
+            "(payment_method != 'savings_transfer' "
+            "AND source_savings_account_id IS NULL) OR "
+            "(payment_method IS NULL AND source_savings_account_id IS NULL)",
+            name="ck_fixed_deposit_account_applications_savings_source",
         ),
     )
 
@@ -95,6 +104,11 @@ class FixedDepositAccountApplication(Base):
     nominee_pan_encrypted = Column(Text, nullable=True)
     nominee_pan_last4 = Column(String(4), nullable=True)
     payment_method = Column(String(20), nullable=True)
+    source_savings_account_id = Column(
+        Integer,
+        ForeignKey("savings_accounts.id"),
+        nullable=True,
+    )
     payment_transaction_id = Column(String(120), nullable=True)
     payment_proof_key = Column(String(300), nullable=True)
     auto_renewal_requested = Column(Boolean, nullable=False, default=False)

@@ -27,6 +27,7 @@ from app.services.branch_accountant_online_transaction_service import (
     get_online_transaction_report,
 )
 from app.services.branch_cash_day_common import _branch_for_user, _business_today
+from app.services.fixed_deposit_savings_transfer_service import transfer_totals
 
 _MONEY_ZERO = Decimal("0.00")
 _CASH_TRANSACTION_TYPES = (
@@ -268,6 +269,12 @@ async def get_branch_cash_day_summary(
         )
         for summary in online_report.transactions_by_type
     ]
+    savings_to_fd_transfer_count, savings_to_fd_transfer_amount = transfer_totals(
+        db,
+        branch.id,
+        from_date,
+        to_date,
+    )
 
     outflow_submitter = aliased(User)
     outflow_reviewer = aliased(User)
@@ -428,6 +435,8 @@ async def get_branch_cash_day_summary(
         total_cash_withdrawal_amount=withdrawal_amount,
         net_cash_movement=cash_received_amount - withdrawal_amount,
         cash_transactions_by_type=cash_transactions_by_type,
+        total_fixed_deposit_savings_transfer_count=savings_to_fd_transfer_count,
+        total_fixed_deposit_savings_transfer_amount=savings_to_fd_transfer_amount,
         total_online_verified_transaction_count=online_report.total_credited_count,
         total_online_received_amount=online_report.total_credited_amount,
         online_transactions_by_type=online_transactions_by_type,

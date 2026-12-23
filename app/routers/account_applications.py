@@ -86,7 +86,10 @@ def fixed_deposit_application_form(
         Decimal,
         Form(gt=0, max_digits=14, decimal_places=2),
     ],
-    payment_method: Annotated[Literal["online", "cash"], Form()],
+    payment_method: Annotated[
+        Literal["online", "cash", "savings_transfer"],
+        Form(),
+    ],
     auto_renewal_requested: Annotated[bool, Form()] = False,
     nominee_source: Annotated[Literal["existing", "new"] | None, Form()] = None,
     payment_transaction_id: Annotated[
@@ -95,6 +98,10 @@ def fixed_deposit_application_form(
             max_length=120,
             description="Required UTR/transaction ID for online payment",
         ),
+    ] = None,
+    savings_account_number: Annotated[
+        str | None,
+        Form(max_length=16),
     ] = None,
     nominee_name: Annotated[str | None, Form(max_length=150)] = None,
     nominee_relationship: Annotated[
@@ -119,6 +126,7 @@ def fixed_deposit_application_form(
                 "deposit_amount": deposit_amount,
                 "payment_method": payment_method,
                 "payment_transaction_id": payment_transaction_id,
+                "savings_account_number": savings_account_number,
                 "auto_renewal_requested": auto_renewal_requested,
                 "nominee_source": nominee_source,
                 "nominee_name": nominee_name,
@@ -151,7 +159,7 @@ async def cashier_list_pending_savings_account_applications(
     "/cashier/fd-account-applications/pending-cash",
     response_model=list[FixedDepositCashApplicationOut],
     tags=["Cashier Account Application APIs"],
-    summary="List pending cash FD applications with workflow audit",
+    summary="List cash and Savings-transfer FD applications awaiting Cashier review",
 )
 async def cashier_list_pending_fixed_deposit_account_applications(
     db: Session = Depends(get_db),
@@ -167,7 +175,7 @@ async def cashier_list_pending_fixed_deposit_account_applications(
     "/cashier/fd-account-applications/{application_code}/cash-receipt",
     response_model=FixedDepositCashApplicationOut,
     tags=["Cashier Account Application APIs"],
-    summary="Verify cash receipt for a Fixed Deposit application",
+    summary="Verify cash receipt or available Savings funds for an FD application",
 )
 async def review_fixed_deposit_cash_receipt(
     application_code: str,
@@ -187,7 +195,7 @@ async def review_fixed_deposit_cash_receipt(
     "/accountant/fd-account-applications/pending-cash",
     response_model=list[FixedDepositCashApplicationOut],
     tags=["Branch Accountant Account Application APIs"],
-    summary="List cash FD applications awaiting Accountant review",
+    summary="List cash and Savings-transfer FD applications awaiting Accountant review",
 )
 async def accountant_list_pending_cash_fixed_deposit_applications(
     db: Session = Depends(get_db),
@@ -203,7 +211,7 @@ async def accountant_list_pending_cash_fixed_deposit_applications(
     "/accountant/fd-account-applications/{application_code}/cash-approval",
     response_model=FixedDepositCashApplicationOut,
     tags=["Branch Accountant Account Application APIs"],
-    summary="Approve or return a cashier-verified FD payment",
+    summary="Approve or return a Cashier-verified FD payment",
 )
 async def review_fixed_deposit_cash_as_accountant(
     application_code: str,
@@ -223,7 +231,7 @@ async def review_fixed_deposit_cash_as_accountant(
     "/branch-manager/fd-account-applications/pending-approval",
     response_model=list[FixedDepositCashApplicationOut],
     tags=["Branch Manager Account Application APIs"],
-    summary="List cash FD applications awaiting Manager approval",
+    summary="List cash and Savings-transfer FD applications awaiting Manager approval",
 )
 async def manager_list_pending_cash_fixed_deposit_applications(
     db: Session = Depends(get_db),
@@ -249,6 +257,27 @@ async def decide_cash_fixed_deposit_application(
 ):
     return await fixed_deposit_manager_decision_service.decide_as_manager(
         db, application_code, data, manager
+    )
+
+
+@router.patch(
+    "/branch-manager/fd-account-applications/{application_code}/savings-transfer-decision",
+    response_model=FixedDepositCashApplicationOut,
+    tags=["Branch Manager Account Application APIs"],
+    summary="Approve or reject an FD funded from the member's Savings account",
+)
+async def decide_savings_transfer_fixed_deposit_application(
+    application_code: str,
+    data: FixedDepositCashManagerDecision,
+    db: Session = Depends(get_db),
+    manager: User = Depends(require_roles("BRANCH_MANAGER")),
+):
+    return await fixed_deposit_manager_decision_service.decide_as_manager(
+        db,
+        application_code,
+        data,
+        manager,
+        payment_method="savings_transfer",
     )
 
 
@@ -467,6 +496,9 @@ async def list_pending_fixed_deposit_account_applications(
     summary="Submit an FD purchase application for a member",
     description=(
         "Online payment requires a UTR/transaction ID and payment proof image. "
+        "Savings-to-FD funding requires the member's Savings account number; "
+        "the balance is checked by the Cashier and debited only on final "
+        "Branch Manager approval. "
         "Choose the registered nominee or provide a new nominee with Aadhaar "
         "front/back images. Auto-renewal is a member opt-in when allowed by the "
         "scheme; interest payout frequency is fixed by the selected scheme."

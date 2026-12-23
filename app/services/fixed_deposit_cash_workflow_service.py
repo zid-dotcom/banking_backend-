@@ -13,6 +13,7 @@ from app.models.fixed_deposit_application_review import (
     FixedDepositApplicationReview,
 )
 from app.models.member_application import MemberApplication
+from app.models.savings_account import SavingsAccount
 from app.models.user import User
 from app.schemas.account_application import AccountApplicationOut
 from app.schemas.fixed_deposit_cash_workflow import (
@@ -23,6 +24,9 @@ from app.schemas.fixed_deposit_cash_workflow import (
 from app.schemas.savings_cash_workflow import (
     SavingsCashActorOut,
     SavingsCashReviewOut,
+)
+from app.services.fixed_deposit_savings_transfer_service import (
+    cashier_savings_transfer_check,
 )
 from app.services.account_application_service import _submitter_out
 from app.services.branch_cash_workflow_receipt_service import (
@@ -206,6 +210,15 @@ async def _application_out(
         .filter(FixedDepositAccount.application_id == application.id)
         .first()
     )
+    source_savings_account = (
+        db.get(SavingsAccount, application.source_savings_account_id)
+        if application.source_savings_account_id
+        else None
+    )
+    cashier_received = any(
+        review.stage == "cashier" and review.decision == "received"
+        for review in reviews
+    )
     actor_cache: dict[int, SavingsCashActorOut] = {}
     return FixedDepositCashApplicationOut(
         **base.model_dump(),
@@ -224,6 +237,24 @@ async def _application_out(
             if fixed_deposit_account
             else None
         ),
+        savings_account_number=(
+            source_savings_account.account_number
+            if source_savings_account
+            else None
+        ),
+        payment_status=(
+            "rejected"
+            if application.application_status == "rejected"
+            and application.payment_method == "savings_transfer"
+            else "debited_and_credited"
+            if application.application_status == "approved"
+            and application.payment_method == "savings_transfer"
+            else "pending_transfer"
+            if cashier_received and application.payment_method == "savings_transfer"
+            else "awaiting_verification"
+            if application.payment_method == "savings_transfer"
+            else None
+        ),
     )
 
 
@@ -239,7 +270,9 @@ def _pending_applications(
         .filter(
             FixedDepositAccountApplication.branch_office_id == branch.id,
             FixedDepositAccountApplication.application_status == "pending",
-            FixedDepositAccountApplication.payment_method == "cash",
+            FixedDepositAccountApplication.payment_method.in_(
+                ("cash", "savings_transfer")
+            ),
         )
         .order_by(FixedDepositAccountApplication.created_at)
         .all()
@@ -317,7 +350,7 @@ def _locked_pending_application(
     db: Session,
     application_code: str,
     branch_id: int,
-    payment_method: str = "cash",
+    payment_method: str | None = None,
 ) -> FixedDepositAccountApplication:
     application = (
         db.query(FixedDepositAccountApplication)
@@ -325,7 +358,13 @@ def _locked_pending_application(
             FixedDepositAccountApplication.application_code == application_code,
             FixedDepositAccountApplication.branch_office_id == branch_id,
             FixedDepositAccountApplication.application_status == "pending",
-            FixedDepositAccountApplication.payment_method == payment_method,
+        )
+        .filter(
+            FixedDepositAccountApplication.payment_method.in_(
+                (payment_method,)
+                if payment_method is not None
+                else ("cash", "savings_transfer")
+            )
         )
         .with_for_update()
         .first()
@@ -333,7 +372,7 @@ def _locked_pending_application(
     if application is None:
         raise HTTPException(
             status.HTTP_404_NOT_FOUND,
-            "Pending cash Fixed Deposit application not found in your branch",
+            "Pending Fixed Deposit application not found in your branch",
         )
     return application
 
@@ -375,21 +414,28 @@ async def review_cash_receipt(
             "Fixed Deposit application is not awaiting Cashier receipt",
         )
     if decision.status == "received":
-        try:
-            lock_cost_centre_for_branch(db, branch.id)
-            record_cashier_workflow_payment(
-                db,
-                cashier,
-                branch.id,
-                "fixed_deposit_payment",
-                application.deposit_amount,
-                application.application_code,
-                decision.note,
-                fixed_deposit_application_id=application.id,
-            )
-        except HTTPException:
-            db.rollback()
-            raise
+        if application.payment_method == "savings_transfer":
+            try:
+                cashier_savings_transfer_check(db, application)
+            except HTTPException:
+                db.rollback()
+                raise
+        else:
+            try:
+                lock_cost_centre_for_branch(db, branch.id)
+                record_cashier_workflow_payment(
+                    db,
+                    cashier,
+                    branch.id,
+                    "fixed_deposit_payment",
+                    application.deposit_amount,
+                    application.application_code,
+                    decision.note,
+                    fixed_deposit_application_id=application.id,
+                )
+            except HTTPException:
+                db.rollback()
+                raise
     _save_review(
         db,
         FixedDepositApplicationReview(

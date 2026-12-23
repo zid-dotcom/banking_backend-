@@ -19,6 +19,7 @@ from app.models.member_application import MemberApplication
 from app.models.member_registration_settings import MemberRegistrationSettings
 from app.models.office import Office
 from app.models.role import Role
+from app.models.savings_account import SavingsAccount
 from app.models.savings_scheme import SavingsScheme
 from app.models.user import User
 from app.schemas.account_application import (
@@ -33,6 +34,9 @@ from app.services.object_storage_service import (
     delete_private_objects,
     read_image_upload,
     upload_image_data,
+)
+from app.services.fixed_deposit_savings_transfer_service import (
+    source_account_for_submission,
 )
 
 logger = logging.getLogger(__name__)
@@ -63,6 +67,23 @@ def _validate_payment_details(
     data: AccountApplicationCreate | FixedDepositApplicationCreate,
     payment_screenshot: UploadFile | None,
 ) -> None:
+    if data.payment_method == "savings_transfer":
+        if not isinstance(data, FixedDepositApplicationCreate):
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "Savings-to-FD transfer is only available for Fixed Deposit applications",
+            )
+        if not data.savings_account_number:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "Savings account number is required for a Savings-to-FD transfer",
+            )
+        if data.payment_transaction_id or payment_screenshot is not None:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "Online payment details are not accepted for a Savings-to-FD transfer",
+            )
+        return
     if data.payment_method == "online":
         if not data.payment_transaction_id or payment_screenshot is None:
             raise HTTPException(
@@ -142,6 +163,11 @@ async def _list_pending_applications(
                 status.HTTP_500_INTERNAL_SERVER_ERROR,
                 "Pending account application has incomplete related records",
             )
+        source_savings_account = (
+            db.get(SavingsAccount, application.source_savings_account_id)
+            if getattr(application, "source_savings_account_id", None)
+            else None
+        )
         results.append(
             AccountApplicationOut(
                 application_code=application.application_code,
@@ -153,6 +179,11 @@ async def _list_pending_applications(
                 deposit_amount=application.deposit_amount,
                 payment_method=application.payment_method,
                 payment_transaction_id=application.payment_transaction_id,
+                savings_account_number=(
+                    source_savings_account.account_number
+                    if source_savings_account
+                    else None
+                ),
                 payment_screenshot_attached=application.payment_proof_key is not None,
                 payment_screenshot_url=(
                     await create_private_download_url(application.payment_proof_key)
@@ -484,6 +515,7 @@ async def _create_application(
     auto_renewal_requested: bool = False,
     preuploaded_keys: list[str] | None = None,
     submitter_out: AccountApplicationSubmitterOut | None = None,
+    source_savings_account_id: int | None = None,
 ) -> AccountApplicationOut:
     uploaded_keys = list(preuploaded_keys or [])
     try:
@@ -578,6 +610,7 @@ async def _create_application(
         application.nominee_pan_encrypted = nominee_details.pan_encrypted
         application.nominee_pan_last4 = nominee_details.pan_last4
         application.auto_renewal_requested = auto_renewal_requested
+        application.source_savings_account_id = source_savings_account_id
     db.add(application)
     try:
         db.commit()
@@ -607,6 +640,11 @@ async def _create_application(
         deposit_amount=application.deposit_amount,
         payment_method=application.payment_method,
         payment_transaction_id=application.payment_transaction_id,
+        savings_account_number=(
+            data.savings_account_number
+            if isinstance(data, FixedDepositApplicationCreate)
+            else None
+        ),
         payment_screenshot_attached=application.payment_proof_key is not None,
         payment_screenshot_url=payment_screenshot_url,
         nominee_name=application.nominee_name,
@@ -706,6 +744,23 @@ async def create_fixed_deposit_account_application(
             "Auto renewal is not available for the selected FD scheme",
         )
     _validate_payment_details(db, data, payment_screenshot)
+    source_savings_account_id = None
+    if data.payment_method == "savings_transfer":
+        source_account, source_scheme = source_account_for_submission(
+            db,
+            data.savings_account_number or "",
+            member,
+            branch,
+        )
+        available_balance = (
+            source_account.balance - source_scheme.minimum_maintained_balance
+        )
+        if available_balance < data.deposit_amount:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "Source Savings account has insufficient available balance for this FD transfer",
+            )
+        source_savings_account_id = source_account.id
     submitter = _submitter_out(db, staff)
     nominee, uploaded_keys = await _prepare_fixed_deposit_nominee(
         data,
@@ -729,4 +784,5 @@ async def create_fixed_deposit_account_application(
         auto_renewal_requested=data.auto_renewal_requested,
         preuploaded_keys=uploaded_keys,
         submitter_out=submitter,
+        source_savings_account_id=source_savings_account_id,
     )

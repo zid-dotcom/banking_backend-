@@ -46,6 +46,9 @@ from app.schemas.branch_bank_balance import (
     BranchBankOutflowOut,
     BranchBankTransactionOut,
 )
+from app.services.fixed_deposit_savings_transfer_service import (
+    transfer_entries_for_day,
+)
 
 logger = logging.getLogger(__name__)
 _BUSINESS_TIMEZONE = ZoneInfo("Asia/Kolkata")
@@ -842,6 +845,11 @@ def _day_out(db: Session, cash_day: BranchCashDay) -> BranchCashDayOut:
             _transaction_out(db, transaction)
             for transaction in transactions
         ],
+        fixed_deposit_savings_transfer_entries=transfer_entries_for_day(
+            db,
+            cash_day.branch_office_id,
+            cash_day.business_date,
+        ),
         created_at=cash_day.created_at,
     )
 

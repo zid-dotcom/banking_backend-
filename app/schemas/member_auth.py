@@ -1,7 +1,7 @@
 from datetime import datetime
 from datetime import date
 from decimal import Decimal
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -140,6 +140,8 @@ class MemberSavingsTransactionOut(BaseModel):
     amount: Decimal
     balance_after: Decimal
     created_at: datetime
+    related_application_code: str | None = None
+    related_account_number: str | None = None
 
 
 class MemberSavingsAccountDetailsOut(BaseModel):
@@ -182,11 +184,13 @@ class MemberFixedDepositAccountDetailsOut(BaseModel):
     auto_renewal_allowed: bool
     loan_against_deposit_allowed: bool
     application_status: str
+    payment_status: Literal["completed", "debited_and_credited"]
     opened_at: datetime
     application_created_at: datetime
     payment_method: str | None = None
     payment_transaction_id: str | None = None
     payment_proof_url: str | None = None
+    source_savings_account_number: str | None = None
     nominee_name: str | None = None
     nominee_relationship: str | None = None
     nominee_date_of_birth: date | None = None

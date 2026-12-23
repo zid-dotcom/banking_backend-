@@ -17,6 +17,9 @@ from app.models.account_application import (
 from app.models.branch_cash_day import BranchCashTransaction
 from app.models.deposit_scheme import DepositScheme
 from app.models.fixed_deposit_account import FixedDepositAccount
+from app.models.fixed_deposit_savings_transfer import (
+    FixedDepositSavingsTransfer,
+)
 from app.models.member_application import MemberApplication
 from app.models.member_login import MemberLogin
 from app.models.office import Office
@@ -545,6 +548,8 @@ async def member_savings_accounts_out(
                 transaction.transaction_type,
                 transaction.amount,
                 transaction.balance_after,
+                None,
+                None,
             )
             for transaction in transactions
         ]
@@ -555,9 +560,44 @@ async def member_savings_accounts_out(
                 transaction.transaction_type,
                 transaction.amount,
                 transaction.balance_after,
+                None,
+                None,
             )
             for transaction in cash_transactions
         )
+        transfer_rows = (
+            db.query(FixedDepositSavingsTransfer, FixedDepositAccount)
+            .join(
+                FixedDepositAccount,
+                FixedDepositAccount.id
+                == FixedDepositSavingsTransfer.fixed_deposit_account_id,
+            )
+            .filter(
+                FixedDepositSavingsTransfer.savings_account_id == account.id
+            )
+            .all()
+        )
+        for transfer, fixed_deposit_account in transfer_rows:
+            fd_application = db.get(
+                FixedDepositAccountApplication,
+                transfer.application_id,
+            )
+            if fd_application is None:
+                raise HTTPException(
+                    status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    "Savings-to-FD transfer references a missing application",
+                )
+            transaction_history.append(
+                (
+                    transfer.occurred_at,
+                    transfer.id,
+                    "fixed_deposit_transfer",
+                    transfer.amount,
+                    transfer.savings_balance_after,
+                    fd_application.application_code,
+                    fixed_deposit_account.account_number,
+                )
+            )
         transaction_history.sort(key=lambda item: (item[0], item[1]))
         results.append(
             MemberSavingsAccountDetailsOut(
@@ -592,6 +632,8 @@ async def member_savings_accounts_out(
                         amount=amount,
                         balance_after=balance_after,
                         created_at=created_at,
+                        related_application_code=related_application_code,
+                        related_account_number=related_account_number,
                     )
                     for (
                         created_at,
@@ -599,6 +641,8 @@ async def member_savings_accounts_out(
                         transaction_type,
                         amount,
                         balance_after,
+                        related_application_code,
+                        related_account_number,
                     ) in transaction_history
                 ],
             )
@@ -635,6 +679,11 @@ async def member_fixed_deposit_accounts_out(
     )
     results = []
     for account, fd_application, scheme, branch in rows:
+        source_savings_account = (
+            db.get(SavingsAccount, fd_application.source_savings_account_id)
+            if fd_application.source_savings_account_id
+            else None
+        )
         results.append(
             MemberFixedDepositAccountDetailsOut(
                 application_code=fd_application.application_code,
@@ -655,6 +704,11 @@ async def member_fixed_deposit_accounts_out(
                 auto_renewal_allowed=scheme.auto_renewal_allowed,
                 loan_against_deposit_allowed=scheme.loan_against_deposit_allowed,
                 application_status=fd_application.application_status,
+                payment_status=(
+                    "debited_and_credited"
+                    if fd_application.payment_method == "savings_transfer"
+                    else "completed"
+                ),
                 opened_at=account.opened_at,
                 application_created_at=fd_application.created_at,
                 payment_method=fd_application.payment_method,
@@ -664,6 +718,11 @@ async def member_fixed_deposit_accounts_out(
                         fd_application.payment_proof_key
                     )
                     if fd_application.payment_proof_key
+                    else None
+                ),
+                source_savings_account_number=(
+                    source_savings_account.account_number
+                    if source_savings_account
                     else None
                 ),
                 nominee_name=fd_application.nominee_name,

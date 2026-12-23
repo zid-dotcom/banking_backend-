@@ -16,6 +16,9 @@ from app.schemas.fixed_deposit_cash_workflow import (
     FixedDepositCashManagerDecision,
 )
 from app.services.account_number_service import generate_account_number
+from app.services.fixed_deposit_savings_transfer_service import (
+    post_savings_to_fd_transfer,
+)
 from app.services.fixed_deposit_cash_workflow_service import (
     _application_out,
     _locked_pending_application,
@@ -69,18 +72,29 @@ async def decide_as_manager(
         except HTTPException:
             db.rollback()
             raise
-        db.add(
-            FixedDepositAccount(
-                account_number=account_number,
-                application_id=application.id,
-                member_application_id=application.member_application_id,
-                scheme_id=application.scheme_id,
-                branch_office_id=application.branch_office_id,
-                principal_amount=application.deposit_amount,
-                auto_renewal_requested=application.auto_renewal_requested,
-                opened_by_user_id=manager.id,
-            )
+        fd_account = FixedDepositAccount(
+            account_number=account_number,
+            application_id=application.id,
+            member_application_id=application.member_application_id,
+            scheme_id=application.scheme_id,
+            branch_office_id=application.branch_office_id,
+            principal_amount=application.deposit_amount,
+            auto_renewal_requested=application.auto_renewal_requested,
+            opened_by_user_id=manager.id,
         )
+        db.add(fd_account)
+        if payment_method == "savings_transfer":
+            try:
+                db.flush()
+                post_savings_to_fd_transfer(
+                    db,
+                    application,
+                    fd_account,
+                    manager,
+                )
+            except HTTPException:
+                db.rollback()
+                raise
         application.application_status = "approved"
     else:
         application.application_status = "rejected"
@@ -97,6 +111,9 @@ async def decide_as_manager(
     )
     try:
         db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(
