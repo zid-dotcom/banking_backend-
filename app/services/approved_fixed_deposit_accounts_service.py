@@ -10,6 +10,7 @@ from app.models.fixed_deposit_application_review import (
 )
 from app.models.member_application import MemberApplication
 from app.models.office import Office
+from app.models.savings_account import SavingsAccount
 from app.models.user import User
 from app.schemas.account_application import AccountApplicationOut
 from app.schemas.approved_fixed_deposit_accounts import (
@@ -96,6 +97,19 @@ async def _approved_account_out(
             status.HTTP_500_INTERNAL_SERVER_ERROR,
             "Approved Fixed Deposit has incomplete related records",
         )
+    source_savings_account = (
+        db.get(SavingsAccount, application.source_savings_account_id)
+        if application.source_savings_account_id
+        else None
+    )
+    if (
+        application.payment_method == "savings_transfer"
+        and source_savings_account is None
+    ):
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "Approved Savings-to-FD transfer has no source Savings account",
+        )
 
     payment_screenshot_url = (
         await create_private_download_url(application.payment_proof_key)
@@ -122,6 +136,11 @@ async def _approved_account_out(
         deposit_amount=application.deposit_amount,
         payment_method=application.payment_method,
         payment_transaction_id=application.payment_transaction_id,
+        savings_account_number=(
+            source_savings_account.account_number
+            if source_savings_account
+            else None
+        ),
         payment_screenshot_attached=application.payment_proof_key is not None,
         payment_screenshot_url=payment_screenshot_url,
         nominee_name=application.nominee_name,
@@ -143,6 +162,11 @@ async def _approved_account_out(
         workflow_audit=_reviews_out(db, application, reviews, actor_cache),
         cash_transaction_code=cash_transaction_code,
         account_number=account.account_number,
+        payment_status=(
+            "debited_and_credited"
+            if application.payment_method == "savings_transfer"
+            else None
+        ),
         branch_code=branch.code,
         branch_name=branch.name,
     )

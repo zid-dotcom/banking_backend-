@@ -11,10 +11,15 @@ from app.models.fixed_deposit_account import FixedDepositAccount
 from app.models.fixed_deposit_application_review import (
     FixedDepositApplicationReview,
 )
+from app.models.fixed_deposit_savings_transfer import FixedDepositSavingsTransfer
 from app.models.member_application import MemberApplication
 from app.models.office import Office
 from app.models.role import Role
+from app.models.savings_account import SavingsAccount
 from app.models.user import User
+from app.schemas.fixed_deposit_savings_transfer import (
+    FixedDepositSavingsTransferEntryOut,
+)
 from app.schemas.savings_cash_workflow import (
     CashWorkflowApplicationType,
     CashWorkflowHistoryOut,
@@ -41,9 +46,29 @@ def _activity_at_utc(value: datetime) -> datetime:
 def _payment_status(
     application: FixedDepositAccountApplication,
     reviews: list[FixedDepositApplicationReview],
+    savings_transfer_posted: bool = False,
 ) -> str:
     if application.application_status == "rejected":
         return "rejected"
+    if application.payment_method == "savings_transfer":
+        if savings_transfer_posted:
+            return "debited_and_credited"
+        for review in reversed(reviews):
+            if review.stage == "manager":
+                return review.decision
+            if review.stage == "accountant":
+                return (
+                    "accountant_approved"
+                    if review.decision == "approved"
+                    else "accountant_not_approved"
+                )
+            if review.stage == "cashier":
+                return (
+                    "savings_balance_verified"
+                    if review.decision == "received"
+                    else "savings_balance_not_verified"
+                )
+        return "awaiting_verification"
     if application.payment_method == "online":
         manager_review = next(
             (review for review in reversed(reviews) if review.stage == "manager"),
@@ -218,6 +243,82 @@ def list_fixed_deposit_workflow_history(
             .filter(FixedDepositAccount.application_id == application.id)
             .first()
         )
+        source_savings_account = None
+        transfer_entries = []
+        transfer = None
+        if application.payment_method == "savings_transfer":
+            source_savings_account = (
+                db.get(SavingsAccount, application.source_savings_account_id)
+                if application.source_savings_account_id
+                else None
+            )
+            if source_savings_account is None:
+                raise HTTPException(
+                    status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    "Savings-to-FD history has no source Savings account",
+                )
+            transfer = (
+                db.query(FixedDepositSavingsTransfer)
+                .filter(
+                    FixedDepositSavingsTransfer.application_id == application.id
+                )
+                .first()
+            )
+            if transfer is not None:
+                transfer_source = db.get(
+                    SavingsAccount,
+                    transfer.savings_account_id,
+                )
+                transfer_fd_account = db.get(
+                    FixedDepositAccount,
+                    transfer.fixed_deposit_account_id,
+                )
+                approved_by = db.get(User, transfer.approved_by_user_id)
+                if (
+                    transfer_source is None
+                    or transfer_fd_account is None
+                    or approved_by is None
+                ):
+                    raise HTTPException(
+                        status.HTTP_500_INTERNAL_SERVER_ERROR,
+                        "Savings-to-FD transfer history has incomplete related records",
+                    )
+                source_savings_account = transfer_source
+                transfer_common = {
+                    "transfer_id": transfer.id,
+                    "transfer_code": transfer.transfer_code,
+                    "application_code": application.application_code,
+                    "member_code": member.member_code,
+                    "member_name": member.full_name,
+                    "savings_account_number": transfer_source.account_number,
+                    "fixed_deposit_account_number": (
+                        transfer_fd_account.account_number
+                    ),
+                    "fixed_deposit_scheme_code": scheme.code,
+                    "fixed_deposit_scheme_name": scheme.name,
+                    "amount": transfer.amount,
+                    "business_date": transfer.business_date,
+                    "occurred_at": transfer.occurred_at,
+                    "approved_by_user_id": approved_by.id,
+                    "approved_by_name": approved_by.full_name,
+                }
+                transfer_entries = [
+                    FixedDepositSavingsTransferEntryOut(
+                        **transfer_common,
+                        entry_type="savings_debit",
+                        balance_after=transfer.savings_balance_after,
+                    ),
+                    FixedDepositSavingsTransferEntryOut(
+                        **transfer_common,
+                        entry_type="fixed_deposit_credit",
+                        balance_after=transfer_fd_account.principal_amount,
+                    ),
+                ]
+            elif application.application_status == "approved":
+                raise HTTPException(
+                    status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    "Approved Savings-to-FD application is missing its transfer record",
+                )
         workflow_audit = _reviews_out(
             db,
             application,
@@ -241,12 +342,22 @@ def list_fixed_deposit_workflow_history(
                 payment_method=application.payment_method or "cash",
                 amount=application.deposit_amount,
                 amount_type="fixed_deposit",
-                payment_status=_payment_status(application, application_reviews),
+                payment_status=_payment_status(
+                    application,
+                    application_reviews,
+                    savings_transfer_posted=transfer is not None,
+                ),
                 application_status=application.application_status,
                 workflow_stage=_workflow_stage(application, application_reviews),
                 submitted_by=workflow_audit[0].reviewed_by,
                 workflow_audit=workflow_audit,
                 account_number=account.account_number if account else None,
+                source_savings_account_number=(
+                    source_savings_account.account_number
+                    if source_savings_account
+                    else None
+                ),
+                fixed_deposit_savings_transfer_entries=transfer_entries,
                 scheme_code=scheme.code,
                 scheme_name=scheme.name,
                 interest_payout_frequency=scheme.interest_payout_frequency,

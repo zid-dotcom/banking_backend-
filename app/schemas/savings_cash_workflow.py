@@ -5,6 +5,9 @@ from typing import Literal, Self
 from pydantic import BaseModel, Field, model_validator
 
 from app.schemas.account_application import AccountApplicationOut
+from app.schemas.fixed_deposit_savings_transfer import (
+    FixedDepositSavingsTransferEntryOut,
+)
 
 
 CashWorkflowApplicationType = Literal[
@@ -130,9 +133,13 @@ class CashWorkflowHistoryOut(BaseModel):
     submitted_by: SavingsCashActorOut | None
     workflow_audit: list[SavingsCashReviewOut] = Field(default_factory=list)
     account_number: str | None = None
+    source_savings_account_number: str | None = None
     account_balance: Decimal | None = None
     credited_amount: Decimal | None = None
     account_credit_status: Literal["credited", "not_credited"] | None = None
+    fixed_deposit_savings_transfer_entries: list[
+        FixedDepositSavingsTransferEntryOut
+    ] = Field(default_factory=list)
     scheme_code: str | None = None
     scheme_name: str | None = None
     payment_frequency: Literal["daily", "weekly", "monthly"] | None = None
