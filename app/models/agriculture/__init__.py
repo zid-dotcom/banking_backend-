@@ -1,3 +1,4 @@
 from app.models.agriculture.farmer import AgricultureFarmer
 from app.models.agriculture.land_detail import AgricultureLandDetail
 from app.models.agriculture.crop import AgricultureCrop
+from app.models.agriculture.input_category import AgricultureInputCategory

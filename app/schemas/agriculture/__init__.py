@@ -16,3 +16,10 @@ from app.schemas.agriculture.crop import (
     CropUpdate,
     CropResponse,
 )
+
+from app.schemas.agriculture.input_category import (
+    InputCategoryCreate,
+    InputCategoryUpdate,
+    InputCategoryStatusUpdate,
+    InputCategoryResponse,
+)
