@@ -48,7 +48,7 @@ from app.services.branch_cash_day_scheduler import ensure_upcoming_sunday_holida
 from app.routers.agriculture import farmers as agriculture_farmers
 from app.routers.agriculture import land_details as agriculture_land_details
 from app.routers.agriculture import crops as agriculture_crops
-from app.routers.agriculture import input_categories as agriculture_input_categories,
+from app.routers.agriculture import input_categories as agriculture_input_categories
 
 
 
