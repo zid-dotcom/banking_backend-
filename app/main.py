@@ -49,6 +49,7 @@ from app.routers.agriculture import farmers as agriculture_farmers
 from app.routers.agriculture import land_details as agriculture_land_details
 from app.routers.agriculture import crops as agriculture_crops
 from app.routers.agriculture import input_categories as agriculture_input_categories
+from app.routers.agriculture import agriculture_inputs
 
 
 
@@ -243,6 +244,9 @@ tags_metadata = [
     {"name": "Agriculture - Land Details","description": "Agricultural land registration, land records, document details and verification."},
     {"name": "Agriculture - Crop Master","description": "Manage crop codes, crop names, categories, duration and active status."},
     {"name": "Agriculture - Input Categories","description": "Create and manage agriculture input categories.",},
+    {"name": "Agriculture - Agriculture Inputs ","description": "Create and manage agriculture inputs.",},
+
+    
 ]
 
 app = FastAPI(title="AFX Society ERP", openapi_tags=tags_metadata, lifespan=lifespan)
@@ -301,6 +305,7 @@ app.include_router(agriculture_farmers.router)
 app.include_router(agriculture_land_details.router)
 app.include_router(agriculture_crops.router)
 app.include_router(agriculture_input_categories.router)
+app.include_router(agriculture_inputs.router)
 
 
 @app.get("/", include_in_schema=False)
