@@ -1,4 +1,3 @@
-
 from datetime import datetime
 from secrets import token_hex
 
@@ -6,9 +5,7 @@ from sqlalchemy import (
     Column,
     Integer,
     String,
-    Date,
     DateTime,
-    Boolean,
     ForeignKey,
     Text,
     UniqueConstraint,
@@ -35,11 +32,32 @@ class AgricultureFarmer(Base):
             "farming_type IN ('OWNER', 'TENANT', 'BOTH')",
             name="ck_agriculture_farmer_farming_type",
         ),
-        Index("ix_agriculture_farmers_branch", "branch_office_id"),
-        Index("ix_agriculture_farmers_status", "status"),
+        CheckConstraint(
+            "status IN ('ACTIVE', 'INACTIVE')",
+            name="ck_agriculture_farmer_status",
+        ),
+        CheckConstraint(
+            """
+            bank_account_type IS NULL
+            OR bank_account_type IN ('SAVINGS', 'CURRENT')
+            """,
+            name="ck_agriculture_farmer_bank_account_type",
+        ),
+        Index(
+            "ix_agriculture_farmers_branch",
+            "branch_office_id",
+        ),
+        Index(
+            "ix_agriculture_farmers_status",
+            "status",
+        ),
     )
 
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(
+        Integer,
+        primary_key=True,
+        index=True,
+    )
 
     farmer_code = Column(
         String(30),
@@ -67,7 +85,10 @@ class AgricultureFarmer(Base):
         default="OWNER",
     )
 
-    occupation = Column(String(100), nullable=True)
+    occupation = Column(
+        String(100),
+        nullable=True,
+    )
 
     agricultural_experience_years = Column(
         Integer,
@@ -81,9 +102,56 @@ class AgricultureFarmer(Base):
     state = Column(String(150), nullable=True, default="Kerala")
     pincode = Column(String(10), nullable=True)
 
-    alternative_phone = Column(String(20), nullable=True)
+    alternative_phone = Column(
+        String(20),
+        nullable=True,
+    )
 
-    remarks = Column(Text, nullable=True)
+    # -------------------------------------------------
+    # BANK ACCOUNT DETAILS
+    # -------------------------------------------------
+
+    bank_account_holder_name = Column(
+        String(150),
+        nullable=True,
+    )
+
+    bank_name = Column(
+        String(150),
+        nullable=True,
+    )
+
+    bank_branch = Column(
+        String(150),
+        nullable=True,
+    )
+
+    # Never store the plain account number.
+    bank_account_number_encrypted = Column(
+        String(500),
+        nullable=True,
+    )
+
+    # Used to display a masked account number.
+    bank_account_number_last4 = Column(
+        String(4),
+        nullable=True,
+    )
+
+    bank_ifsc_code = Column(
+        String(11),
+        nullable=True,
+    )
+
+    bank_account_type = Column(
+        String(20),
+        nullable=True,
+    )
+
+    remarks = Column(
+        Text,
+        nullable=True,
+    )
 
     status = Column(
         String(20),
@@ -115,3 +183,14 @@ class AgricultureFarmer(Base):
         default=datetime.utcnow,
         onupdate=datetime.utcnow,
     )
+
+    @property
+    def bank_account_number(self):
+        """
+        Return only the masked account number.
+        Never expose the encrypted or plain account number.
+        """
+        if not self.bank_account_number_last4:
+            return None
+
+        return f"XXXXXX{self.bank_account_number_last4}"
