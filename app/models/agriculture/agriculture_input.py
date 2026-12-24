@@ -26,7 +26,7 @@ class AgricultureInput(Base):
             name="uq_agriculture_inputs_input_code",
         ),
         CheckConstraint(
-            "unit IN ('KG', 'LITRE', 'PACKET', 'BAG', 'NUMBER')",
+            "unit IN ('KG', 'LITRE', 'PACKET', 'BAG', 'NUMBER', 'HOUR')",
             name="ck_agriculture_inputs_unit",
         ),
         CheckConstraint(

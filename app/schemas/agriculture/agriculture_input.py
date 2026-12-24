@@ -16,6 +16,9 @@ ALLOWED_UNITS = {
     "PACKET",
     "BAG",
     "NUMBER",
+    "HOUR",
+
+
 }
 
 

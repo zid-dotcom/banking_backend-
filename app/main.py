@@ -50,6 +50,7 @@ from app.routers.agriculture import land_details as agriculture_land_details
 from app.routers.agriculture import crops as agriculture_crops
 from app.routers.agriculture import input_categories as agriculture_input_categories
 from app.routers.agriculture import agriculture_inputs
+from app.routers.agriculture import cultivations
 
 
 
@@ -239,14 +240,36 @@ tags_metadata = [
     {"name": "Share Online Workflow APIs","description": "Branch Accountant and District Accountant verification and Branch Manager approval for online share purchases."},
 
     # Agriculture Module
-
-    {"name": "Agriculture - Farmers","description": "Farmer registration, approved member lookup, farmer search and management."},
-    {"name": "Agriculture - Land Details","description": "Agricultural land registration, land records, document details and verification."},
-    {"name": "Agriculture - Crop Master","description": "Manage crop codes, crop names, categories, duration and active status."},
-    {"name": "Agriculture - Input Categories","description": "Create and manage agriculture input categories.",},
-    {"name": "Agriculture - Agriculture Inputs ","description": "Create and manage agriculture inputs.",},
-
-    
+    {
+        "name": "Agriculture - Farmers",
+        "description": "Farmer registration, approved member lookup, farmer search and management."
+    },
+    {
+        "name": "Agriculture - Land Details",
+        "description": "Agricultural land registration, land records, document details and verification."
+    },
+    {
+        "name": "Agriculture - Crop Master",
+        "description": "Manage crop codes, crop names, categories, duration and active status."
+    },
+    {
+        "name": "Agriculture - Input Categories",
+        "description": "Create and manage agriculture input categories."
+    },
+    {
+        "name": "Agriculture - Input Master",
+        "description": "Create and manage agriculture inputs."
+    },
+    {
+        "name": "Agriculture - Cultivation Management",
+        "description": (
+            "Manage farmer cultivation registration, "
+            "land-wise and crop-wise cultivation records, "
+            "cultivation seasons, expected harvest dates, "
+            "yield details, submission, approval, rejection "
+            "and cultivation status management."
+        )
+},
 ]
 
 app = FastAPI(title="AFX Society ERP", openapi_tags=tags_metadata, lifespan=lifespan)
@@ -306,6 +329,7 @@ app.include_router(agriculture_land_details.router)
 app.include_router(agriculture_crops.router)
 app.include_router(agriculture_input_categories.router)
 app.include_router(agriculture_inputs.router)
+app.include_router(cultivations.router)
 
 
 @app.get("/", include_in_schema=False)

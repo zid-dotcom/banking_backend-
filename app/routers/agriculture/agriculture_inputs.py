@@ -58,7 +58,7 @@ def get_active_category(db: Session, category_id: int):
         db.query(AgricultureInputCategory)
         .filter(
             AgricultureInputCategory.id == category_id,
-            func.lower(AgricultureInputCategory.status) == "active",
+            AgricultureInputCategory.is_active.is_(True),
         )
         .first()
     )
@@ -133,7 +133,7 @@ def serialize_input(db: Session, item: AgricultureInput):
         "input_code": item.input_code,
         "input_name": item.input_name,
         "category_id": item.category_id,
-        "category_name": category.name if category else None,
+        "category_name": category.category_name if category else None,
         "unit": item.unit,
         "description": item.description,
         "status": item.status,
@@ -158,16 +158,16 @@ def get_input_categories(
     categories = (
         db.query(AgricultureInputCategory)
         .filter(
-            func.lower(AgricultureInputCategory.status) == "active"
+            AgricultureInputCategory.is_active.is_(True)
         )
-        .order_by(AgricultureInputCategory.name.asc())
+        .order_by(AgricultureInputCategory.category_name.asc())
         .all()
     )
 
     return [
         {
             "id": category.id,
-            "name": category.name,
+            "name": category.category_name,
         }
         for category in categories
     ]
