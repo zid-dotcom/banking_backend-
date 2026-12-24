@@ -51,6 +51,11 @@ from app.routers.agriculture import crops as agriculture_crops
 from app.routers.agriculture import input_categories as agriculture_input_categories
 from app.routers.agriculture import agriculture_inputs
 from app.routers.agriculture import cultivations
+from app.routers.agriculture import cultivation_inputs
+from app.routers.agriculture import cultivation_expenses
+  
+    
+
 
 
 
@@ -269,7 +274,25 @@ tags_metadata = [
             "yield details, submission, approval, rejection "
             "and cultivation status management."
         )
-},
+    },
+    {
+        "name": "Agriculture - Cultivation Input Management",
+        "description": (
+            "Manage agriculture inputs used in cultivation, "
+            "including seeds, fertilizers, pesticides and other "
+            "materials, quantity, unit price, purchase details, "
+            "total input costs, approval and rejection."
+        )
+    },
+    {
+        "name": "Agriculture - Cultivation Expense Management",
+        "description": (
+            "Manage cultivation expenses including labour, "
+            "irrigation, machinery, transportation, electricity "
+            "and other expenses, payment details, expense tracking, "
+            "approval and rejection."
+        )
+    },
 ]
 
 app = FastAPI(title="AFX Society ERP", openapi_tags=tags_metadata, lifespan=lifespan)
@@ -330,6 +353,8 @@ app.include_router(agriculture_crops.router)
 app.include_router(agriculture_input_categories.router)
 app.include_router(agriculture_inputs.router)
 app.include_router(cultivations.router)
+app.include_router(cultivation_inputs.router)
+app.include_router(cultivation_expenses.router)
 
 
 @app.get("/", include_in_schema=False)
