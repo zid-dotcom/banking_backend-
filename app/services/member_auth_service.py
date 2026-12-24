@@ -729,6 +729,20 @@ async def member_fixed_deposit_accounts_out(
                 nominee_relationship=fd_application.nominee_relationship,
                 nominee_date_of_birth=fd_application.nominee_date_of_birth,
                 nominee_aadhaar_last4=fd_application.nominee_aadhaar_last4,
+                nominee_aadhaar_front_url=(
+                    await create_private_download_url(
+                        fd_application.nominee_aadhaar_front_key
+                    )
+                    if fd_application.nominee_aadhaar_front_key
+                    else None
+                ),
+                nominee_aadhaar_back_url=(
+                    await create_private_download_url(
+                        fd_application.nominee_aadhaar_back_key
+                    )
+                    if fd_application.nominee_aadhaar_back_key
+                    else None
+                ),
                 nominee_pan_last4=fd_application.nominee_pan_last4,
                 branch_code=branch.code,
                 branch_name=branch.name,

@@ -195,6 +195,8 @@ class MemberFixedDepositAccountDetailsOut(BaseModel):
     nominee_relationship: str | None = None
     nominee_date_of_birth: date | None = None
     nominee_aadhaar_last4: str | None = None
+    nominee_aadhaar_front_url: str | None = None
+    nominee_aadhaar_back_url: str | None = None
     nominee_pan_last4: str | None = None
     branch_code: str
     branch_name: str
