@@ -180,11 +180,6 @@ async def review_online_as_accountant(
             status.HTTP_409_CONFLICT,
             "Online Fixed Deposit payment is not awaiting Branch Accountant verification",
         )
-    if application.submitted_by == accountant.id:
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN,
-            "The staff member who submitted the application cannot verify its payment",
-        )
     if decision.status == "credited":
         try:
             lock_cost_centre_for_branch(db, branch.id)
@@ -312,11 +307,6 @@ async def review_online_as_district_accountant(
         raise HTTPException(
             status.HTTP_409_CONFLICT,
             "Online Fixed Deposit payment is not awaiting District Accountant verification",
-        )
-    if application.submitted_by == accountant.id:
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN,
-            "The staff member who submitted the application cannot verify its payment",
         )
     if decision.status == "credited":
         try:

@@ -42,7 +42,7 @@ class FixedDepositApplicationReview(Base):
         ForeignKey("fixed_deposit_account_applications.id"),
         nullable=False,
     )
-    stage = Column(String(20), nullable=False)
+    stage = Column(String(30), nullable=False)
     decision = Column(String(20), nullable=False)
     reviewed_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     reviewed_at = Column(DateTime, nullable=False, default=datetime.utcnow)
