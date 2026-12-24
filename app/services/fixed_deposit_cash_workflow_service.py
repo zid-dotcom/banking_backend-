@@ -173,6 +173,11 @@ async def _application_out(
         if application.nominee_aadhaar_back_key
         else None
     )
+    source_savings_account = (
+        db.get(SavingsAccount, application.source_savings_account_id)
+        if application.source_savings_account_id
+        else None
+    )
     base = AccountApplicationOut(
         application_code=application.application_code,
         account_type="fixed_deposit",
@@ -183,6 +188,11 @@ async def _application_out(
         deposit_amount=application.deposit_amount,
         payment_method=application.payment_method,
         payment_transaction_id=application.payment_transaction_id,
+        savings_account_number=(
+            source_savings_account.account_number
+            if source_savings_account
+            else None
+        ),
         payment_screenshot_attached=application.payment_proof_key is not None,
         payment_screenshot_url=payment_screenshot_url,
         nominee_name=application.nominee_name,
@@ -210,11 +220,6 @@ async def _application_out(
         .filter(FixedDepositAccount.application_id == application.id)
         .first()
     )
-    source_savings_account = (
-        db.get(SavingsAccount, application.source_savings_account_id)
-        if application.source_savings_account_id
-        else None
-    )
     cashier_received = any(
         review.stage == "cashier" and review.decision == "received"
         for review in reviews
@@ -235,11 +240,6 @@ async def _application_out(
         account_number=(
             fixed_deposit_account.account_number
             if fixed_deposit_account
-            else None
-        ),
-        savings_account_number=(
-            source_savings_account.account_number
-            if source_savings_account
             else None
         ),
         payment_status=(
