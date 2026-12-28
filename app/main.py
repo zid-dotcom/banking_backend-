@@ -45,14 +45,17 @@ from app.services.branch_cash_day_common import _business_today
 from app.services.branch_cash_day_scheduler import ensure_upcoming_sunday_holidays
 
 # Agriculture Module
-from app.routers.agriculture import farmers as agriculture_farmers
-from app.routers.agriculture import land_details as agriculture_land_details
-from app.routers.agriculture import crops as agriculture_crops
-from app.routers.agriculture import input_categories as agriculture_input_categories
-from app.routers.agriculture import agriculture_inputs
-from app.routers.agriculture import cultivations
-from app.routers.agriculture import cultivation_inputs
-from app.routers.agriculture import cultivation_expenses
+from app.routers.agriculture import (
+    farmers as agriculture_farmers,
+    land_details as agriculture_land_details,
+    crops as agriculture_crops,
+    input_categories as agriculture_input_categories,
+    agriculture_inputs,  
+    cultivations,
+    cultivation_inputs,
+    cultivation_expenses,
+    harvests,
+)
   
     
 
@@ -293,6 +296,17 @@ tags_metadata = [
             "approval and rejection."
         )
     },
+    {
+        "name": "Agriculture - Harvest Management",
+        "description": (
+            "Manage agricultural harvest registration, "
+            "cultivation-wise and farmer-wise harvest records, "
+            "harvest quantity, marketable quantity, damaged and "
+            "rejected quantity, crop quality grading, moisture "
+            "percentage, storage details, harvest approval, "
+            "rejection and harvest summary reports."
+        )
+    },
 ]
 
 app = FastAPI(title="AFX Society ERP", openapi_tags=tags_metadata, lifespan=lifespan)
@@ -355,6 +369,7 @@ app.include_router(agriculture_inputs.router)
 app.include_router(cultivations.router)
 app.include_router(cultivation_inputs.router)
 app.include_router(cultivation_expenses.router)
+app.include_router(harvests.router)
 
 
 @app.get("/", include_in_schema=False)
