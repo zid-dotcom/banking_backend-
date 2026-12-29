@@ -55,6 +55,7 @@ from app.routers.agriculture import (
     cultivation_inputs,
     cultivation_expenses,
     harvests,
+    trade,
 )
   
     
@@ -307,6 +308,14 @@ tags_metadata = [
             "rejection and harvest summary reports."
         )
     },
+    {
+        "name": "Agriculture - Sales and Procurement",
+        "description": (
+            "Supplier and buyer management, crop procurement from "
+            "farmers, agriculture input procurement, stock management, "
+            "crop sales, input sales, payment tracking and stock reports."
+        ),
+    },
 ]
 
 app = FastAPI(title="AFX Society ERP", openapi_tags=tags_metadata, lifespan=lifespan)
@@ -370,7 +379,7 @@ app.include_router(cultivations.router)
 app.include_router(cultivation_inputs.router)
 app.include_router(cultivation_expenses.router)
 app.include_router(harvests.router)
-
+app.include_router(trade.router)
 
 @app.get("/", include_in_schema=False)
 def health():
