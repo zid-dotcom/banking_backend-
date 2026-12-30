@@ -15,3 +15,16 @@ from app.models.agriculture.trade import (
     AgricultureSale,
     AgricultureStockMovement,
 )
+
+from app.models.agriculture.agriculture_loan_scheme import (
+    AgricultureLoanScheme,
+)
+from app.models.agriculture.agriculture_loan_application import (
+    AgricultureLoanApplication,
+)
+from app.models.agriculture.agriculture_loan_verification import (
+    AgricultureLoanVerification,
+)
+from app.models.agriculture.agriculture_loan_approval import (
+    AgricultureLoanApproval,
+)

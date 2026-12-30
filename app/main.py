@@ -56,6 +56,10 @@ from app.routers.agriculture import (
     cultivation_expenses,
     harvests,
     trade,
+    agriculture_loan_schemes,
+    agriculture_loan_applications,
+    agriculture_loan_verifications,
+    agriculture_loan_approvals
 )
   
     
@@ -316,6 +320,22 @@ tags_metadata = [
             "crop sales, input sales, payment tracking and stock reports."
         ),
     },
+    {
+        "name": "Agriculture - Loan Schemes",
+        "description": "Create, view, update, activate and deactivate agriculture loan schemes.",
+    },
+    {
+    "name": "Agriculture - Loan Applications",
+    "description": "Create, update, submit and manage agriculture loan applications.",
+    },
+    {
+    "name": "Agriculture - Loan Verification",
+    "description": "Review, verify and reject agriculture loan applications.",
+    },
+    {
+    "name": "Agriculture - Loan Approval",
+    "description": "Review verified agriculture loan applications and approve or reject loan requests.",
+    },
 ]
 
 app = FastAPI(title="AFX Society ERP", openapi_tags=tags_metadata, lifespan=lifespan)
@@ -380,6 +400,11 @@ app.include_router(cultivation_inputs.router)
 app.include_router(cultivation_expenses.router)
 app.include_router(harvests.router)
 app.include_router(trade.router)
+app.include_router(agriculture_loan_schemes.router)
+app.include_router(agriculture_loan_applications.router)
+app.include_router(agriculture_loan_verifications.router)
+app.include_router(agriculture_loan_approvals.router,)
+
 
 @app.get("/", include_in_schema=False)
 def health():
