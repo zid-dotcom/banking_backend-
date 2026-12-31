@@ -60,7 +60,17 @@ def _workflow_stage(
 ) -> str:
     if application.application_status in {"approved", "rejected"}:
         return application.application_status
-    if application.payment_method == "online":
+    if application.payment_method in {"online", "cheque"}:
+        if application.payment_method == "cheque":
+            if not reviews:
+                return "cashier_pending"
+            latest = reviews[-1]
+            if latest.stage == "cashier":
+                return (
+                    "cheque_accountant_pending"
+                    if latest.decision == "received"
+                    else "cashier_pending"
+                )
         if not reviews:
             return "online_accountant_pending"
         latest = reviews[-1]
@@ -224,6 +234,40 @@ async def _application_out(
         review.stage == "cashier" and review.decision == "received"
         for review in reviews
     )
+    latest_cheque_clearance = next(
+        (
+            review
+            for review in reversed(reviews)
+            if review.stage in {"online_accountant", "district_accountant"}
+        ),
+        None,
+    )
+    latest_cashier_review = next(
+        (review for review in reversed(reviews) if review.stage == "cashier"),
+        None,
+    )
+    if application.application_status == "rejected":
+        payment_status = "rejected"
+    elif application.payment_method == "cheque":
+        payment_status = (
+            latest_cheque_clearance.decision
+            if latest_cheque_clearance
+            else "pending_clearance"
+            if cashier_received
+            else "not_received"
+            if latest_cashier_review
+            else "awaiting_verification"
+        )
+    elif application.payment_method == "savings_transfer":
+        payment_status = (
+            "debited_and_credited"
+            if application.application_status == "approved"
+            else "pending_transfer"
+            if cashier_received
+            else "awaiting_verification"
+        )
+    else:
+        payment_status = None
     actor_cache: dict[int, SavingsCashActorOut] = {}
     return FixedDepositCashApplicationOut(
         **base.model_dump(),
@@ -242,19 +286,7 @@ async def _application_out(
             if fixed_deposit_account
             else None
         ),
-        payment_status=(
-            "rejected"
-            if application.application_status == "rejected"
-            and application.payment_method == "savings_transfer"
-            else "debited_and_credited"
-            if application.application_status == "approved"
-            and application.payment_method == "savings_transfer"
-            else "pending_transfer"
-            if cashier_received and application.payment_method == "savings_transfer"
-            else "awaiting_verification"
-            if application.payment_method == "savings_transfer"
-            else None
-        ),
+        payment_status=payment_status,
     )
 
 
@@ -271,7 +303,9 @@ def _pending_applications(
             FixedDepositAccountApplication.branch_office_id == branch.id,
             FixedDepositAccountApplication.application_status == "pending",
             FixedDepositAccountApplication.payment_method.in_(
-                ("cash", "savings_transfer")
+                ("cash", "savings_transfer", "cheque")
+                if role_code == "CASHIER"
+                else ("cash", "savings_transfer")
             ),
         )
         .order_by(FixedDepositAccountApplication.created_at)
@@ -420,7 +454,7 @@ async def review_cash_receipt(
             except HTTPException:
                 db.rollback()
                 raise
-        else:
+        elif application.payment_method != "cheque":
             try:
                 lock_cost_centre_for_branch(db, branch.id)
                 record_cashier_workflow_payment(

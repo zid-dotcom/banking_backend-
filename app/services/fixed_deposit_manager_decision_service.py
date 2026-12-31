@@ -137,7 +137,7 @@ def _validate_approval_reviews(
     reviews: list[FixedDepositApplicationReview],
     payment_method: str,
 ) -> None:
-    if payment_method == "online":
+    if payment_method in {"online", "cheque"}:
         latest_credit = next(
             (
                 review

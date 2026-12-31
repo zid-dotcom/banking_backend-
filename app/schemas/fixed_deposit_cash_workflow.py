@@ -11,6 +11,7 @@ class FixedDepositCashApplicationOut(AccountApplicationOut):
     workflow_stage: Literal[
         "cashier_pending",
         "accountant_pending",
+        "cheque_accountant_pending",
         "manager_pending",
         "online_accountant_pending",
         "online_accountant_forward_manager",
@@ -27,6 +28,10 @@ class FixedDepositCashApplicationOut(AccountApplicationOut):
         "pending_transfer",
         "debited_and_credited",
         "rejected",
+        "pending_clearance",
+        "credited",
+        "not_credited",
+        "not_received",
     ] | None = None
 
 

@@ -31,6 +31,7 @@ class BranchAccountantOnlineTransactionOut(BaseModel):
     member_name: str
     member_phone: str
     amount: Decimal
+    payment_method: str | None = None
     payment_transaction_id: str | None
     payment_status: str
     application_status: str

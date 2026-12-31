@@ -20,6 +20,7 @@ from app.routers import (
     district_accountant_member_directory,
     deposit_schemes,
     employees,
+    fixed_deposit_cheque_workflow,
     investment_schemes,
     investment_enrollments,
     loan_schemes,
@@ -366,6 +367,7 @@ app.include_router(branch_cash_day.router)
 app.include_router(district_accountant_member_directory.router)
 app.include_router(account_product_codes.router)
 app.include_router(account_applications.router)
+app.include_router(fixed_deposit_cheque_workflow.router)
 app.include_router(approved_fixed_deposit_accounts.router)
 app.include_router(savings_cash_workflow.router)
 app.include_router(employees.router)

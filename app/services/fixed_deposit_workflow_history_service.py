@@ -69,7 +69,7 @@ def _payment_status(
                     else "savings_balance_not_verified"
                 )
         return "awaiting_verification"
-    if application.payment_method == "online":
+    if application.payment_method in {"online", "cheque"}:
         manager_review = next(
             (review for review in reversed(reviews) if review.stage == "manager"),
             None,
@@ -86,6 +86,16 @@ def _payment_status(
         )
         if latest_payment_review:
             return latest_payment_review.decision
+        if application.payment_method == "cheque":
+            cashier_review = next(
+                (review for review in reversed(reviews) if review.stage == "cashier"),
+                None,
+            )
+            return (
+                "pending_clearance"
+                if cashier_review and cashier_review.decision == "received"
+                else "cashier_pending"
+            )
         return "online_payment_pending"
     for review in reversed(reviews):
         if review.stage == "cashier":

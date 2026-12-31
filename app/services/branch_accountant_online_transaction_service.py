@@ -343,7 +343,7 @@ async def get_online_transaction_report(
         DepositScheme.id == FixedDepositAccountApplication.scheme_id,
     ).filter(
         FixedDepositAccountApplication.branch_office_id == branch.id,
-        FixedDepositAccountApplication.payment_method == "online",
+        FixedDepositAccountApplication.payment_method.in_(("online", "cheque")),
     )
     fixed_deposit_rows = (
         _within_range(

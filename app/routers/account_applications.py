@@ -87,7 +87,7 @@ def fixed_deposit_application_form(
         Form(gt=0, max_digits=14, decimal_places=2),
     ],
     payment_method: Annotated[
-        Literal["online", "cash", "savings_transfer"],
+        Literal["online", "cash", "savings_transfer", "cheque"],
         Form(),
     ],
     auto_renewal_requested: Annotated[bool, Form()] = False,
@@ -159,7 +159,7 @@ async def cashier_list_pending_savings_account_applications(
     "/cashier/fd-account-applications/pending-cash",
     response_model=list[FixedDepositCashApplicationOut],
     tags=["Cashier Account Application APIs"],
-    summary="List cash and Savings-transfer FD applications awaiting Cashier review",
+    summary="List cash, Savings-transfer, and cheque FD applications awaiting Cashier review",
 )
 async def cashier_list_pending_fixed_deposit_account_applications(
     db: Session = Depends(get_db),
@@ -175,7 +175,7 @@ async def cashier_list_pending_fixed_deposit_account_applications(
     "/cashier/fd-account-applications/{application_code}/cash-receipt",
     response_model=FixedDepositCashApplicationOut,
     tags=["Cashier Account Application APIs"],
-    summary="Verify cash receipt or available Savings funds for an FD application",
+    summary="Verify cash, physical cheque receipt, or available Savings funds for an FD application",
 )
 async def review_fixed_deposit_cash_receipt(
     application_code: str,

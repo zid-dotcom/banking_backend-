@@ -46,7 +46,7 @@ class FixedDepositApplicationCreate(BaseModel):
     member_code: str = Field(min_length=1, max_length=40)
     scheme_code: str = Field(min_length=1, max_length=20)
     deposit_amount: Decimal = Field(gt=0, max_digits=14, decimal_places=2)
-    payment_method: Literal["online", "cash", "savings_transfer"]
+    payment_method: Literal["online", "cash", "savings_transfer", "cheque"]
     payment_transaction_id: str | None = Field(default=None, min_length=3, max_length=120)
     savings_account_number: str | None = Field(default=None, max_length=16)
     auto_renewal_requested: bool = False
@@ -140,7 +140,7 @@ class AccountApplicationOut(BaseModel):
     scheme_code: str
     scheme_name: str
     deposit_amount: Decimal
-    payment_method: Literal["online", "cash", "savings_transfer"] | None
+    payment_method: Literal["online", "cash", "savings_transfer", "cheque"] | None
     payment_transaction_id: str | None
     savings_account_number: str | None = None
     payment_screenshot_attached: bool

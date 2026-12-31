@@ -78,6 +78,12 @@ def build_fixed_deposit_online_entries(
         payment_status = (
             latest_credit.decision
             if latest_credit is not None
+            else "pending_clearance"
+            if application.payment_method == "cheque"
+            and any(
+                review.stage == "cashier" and review.decision == "received"
+                for review in reviews
+            )
             else "credited"
             if account is not None
             else "pending_verification"
@@ -93,6 +99,7 @@ def build_fixed_deposit_online_entries(
             (
                 BranchAccountantOnlineTransactionOut(
                     transaction_type="fixed_deposit",
+                    payment_method=application.payment_method,
                     application_code=application.application_code,
                     member_code=member.member_code,
                     member_name=member.full_name,

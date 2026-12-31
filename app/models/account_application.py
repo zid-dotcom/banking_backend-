@@ -72,7 +72,7 @@ class FixedDepositAccountApplication(Base):
         ),
         CheckConstraint(
             "payment_method IS NULL OR payment_method IN "
-            "('online', 'cash', 'savings_transfer')",
+            "('online', 'cash', 'savings_transfer', 'cheque')",
             name="ck_fixed_deposit_account_applications_payment_method",
         ),
         CheckConstraint(
