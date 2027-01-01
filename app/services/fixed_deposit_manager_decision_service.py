@@ -42,7 +42,7 @@ async def decide_as_manager(
         db,
         application_code,
         branch.id,
-        payment_method,
+        (payment_method,),
     )
     reviews = _review_rows(db, application.id)
     if _workflow_stage(application, reviews) != "manager_pending":
