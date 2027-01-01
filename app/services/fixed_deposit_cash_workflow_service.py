@@ -384,7 +384,7 @@ def _locked_pending_application(
     db: Session,
     application_code: str,
     branch_id: int,
-    payment_method: str | None = None,
+    payment_methods: tuple[str, ...] = ("cash", "savings_transfer"),
 ) -> FixedDepositAccountApplication:
     application = (
         db.query(FixedDepositAccountApplication)
@@ -394,11 +394,7 @@ def _locked_pending_application(
             FixedDepositAccountApplication.application_status == "pending",
         )
         .filter(
-            FixedDepositAccountApplication.payment_method.in_(
-                (payment_method,)
-                if payment_method is not None
-                else ("cash", "savings_transfer")
-            )
+            FixedDepositAccountApplication.payment_method.in_(payment_methods)
         )
         .with_for_update()
         .first()
@@ -440,7 +436,12 @@ async def review_cash_receipt(
     cashier: User,
 ) -> FixedDepositCashApplicationOut:
     branch = _branch_for_staff(db, cashier, "CASHIER")
-    application = _locked_pending_application(db, application_code, branch.id)
+    application = _locked_pending_application(
+        db,
+        application_code,
+        branch.id,
+        ("cash", "savings_transfer", "cheque"),
+    )
     reviews = _review_rows(db, application.id)
     if _workflow_stage(application, reviews) != "cashier_pending":
         raise HTTPException(
